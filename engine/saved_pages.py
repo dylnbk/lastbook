@@ -170,14 +170,23 @@ def article(data):
 # its left edge on the page's, and the window's colour behind it. The file stays as it came; this is added as the article is served.
 # The page that shows the article sets the --lb-* values (web/app.js, lookOf); what is here is what shows before it does, and in a page
 # opened on its own. Tables, infoboxes and pictures keep the skin's own look, which already follows light and dark.
+#
+# Where the text sits: the frame an article is shown in runs from the sidebar to the window's right edge, so that its scrollbar is the
+# window's and a scroll beside the text still moves the article. The page tells the article how far in its column begins and ends
+# (--lb-gutter-l, --lb-gutter-r: web/app.js, wiki). Until it has, and in a page opened on its own, the column is the app's own: 1040
+# points at most, centred, with the app's margin at each side.
 ARTICLE_LOOK = b"""<style id="lb-article">
-:root{--lb-ink:#1d1d1f;--lb-ink2:#55555a;--lb-line:#e6e6e9;--lb-link:#10805c;--lb-font:-apple-system,BlinkMacSystemFont,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;--lb-display:-apple-system,BlinkMacSystemFont,"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif}
+:root{--lb-pad:16px;--lb-ink:#1d1d1f;--lb-ink2:#55555a;--lb-line:#e6e6e9;--lb-link:#10805c;--lb-font:-apple-system,BlinkMacSystemFont,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;--lb-display:-apple-system,BlinkMacSystemFont,"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif}
 @media (prefers-color-scheme:dark){:root{--lb-ink:#f2f2f3;--lb-ink2:#c2c2c7;--lb-line:#313134;--lb-link:#3cc690}}
+@media (min-width:640px){:root{--lb-pad:28px}}
+@media (min-width:900px){:root{--lb-pad:40px}}
 html:root:not(#lb){--color-base:var(--lb-ink)!important;--color-emphasized:var(--lb-ink)!important;--color-subtle:var(--lb-ink2)!important;--color-progressive:var(--lb-link)!important;--color-progressive--hover:var(--lb-link)!important;--color-progressive--active:var(--lb-link)!important;--color-progressive--focus:var(--lb-link)!important;--color-visited:var(--lb-link)!important;--color-link:var(--lb-link)!important;--color-link--visited:var(--lb-link)!important;--border-color-base:var(--lb-line)!important;--border-color-subtle:var(--lb-line)!important;--background-color-base:transparent!important;--background-color-interactive-subtle:transparent!important}
 html:not(#lb),html:not(#lb) body,.mw-page-container,.mw-page-container-inner,.mw-content-container,.mw-body,.vector-body{background:transparent!important}
-html:not(#lb) body{margin:0!important;padding:0!important;color:var(--lb-ink)!important;font-family:var(--lb-font)!important}
+html:not(#lb) body{margin:0!important;padding:0 var(--lb-gutter-r,max(var(--lb-pad),calc(50vw - 520px))) 0 var(--lb-gutter-l,max(var(--lb-pad),calc(50vw - 520px)))!important;color:var(--lb-ink)!important;font-family:var(--lb-font)!important}
 .mw-page-container,.mw-page-container-inner,.mw-content-container,.mw-body,#content,.vector-body,#bodyContent,.mw-body-header,.vector-page-titlebar{margin-left:0!important;margin-right:0!important;padding-left:0!important;padding-right:0!important;max-width:none!important;border:0!important;box-shadow:none!important}
 .mw-page-container{padding-top:0!important}
+/* in a wide window the skin lays the page out as a grid, its text 948 points wide with room beside it for tools that are not here: the text has the column */
+.mw-body,.mw-page-container-inner{display:block!important}
 .vector-page-titlebar::after,.mw-body-header::after{display:none!important}
 .mw-body,.mw-body-content,.vector-body,.mw-parser-output,#content,#bodyContent{font-family:var(--lb-font)!important;color:var(--lb-ink)}
 .mw-body-content,.vector-body{font-size:18px!important;line-height:1.6!important}
@@ -225,7 +234,27 @@ html:not(#lb) .zim-footer{font-size:14.5px!important;line-height:1.5!important;c
 .mw-parser-output dd dd{margin-left:min(1.6em,8%)}   /* indentation many levels deep (':::: ...') takes a share of what is left, so the text never runs out of room and past the column */
 .mw-parser-output math{max-width:100%;overflow-x:auto;overflow-y:hidden}
 @media (min-width:760px){.mw-parser-output .thumb.tright{float:right!important;clear:right;width:auto!important;margin:.3em 0 1em 1.5em!important}}
+/* the web page's own furniture, which means nothing here: the page a subpage hangs under ("< User:The other Kiwix guy", over Wikipedia's
+   front page), "From Wikipedia, the free encyclopedia", and the links for jumping past a sidebar that is not there */
+#contentSub,#contentSub2,#siteSub,.subpages,.mw-jump-link,#jump-to-nav{display:none!important}
+/* a map drawn by a script from the network: here it is a grey box that says "Loading map..." for ever */
+.mw-parser-output .maps-map{display:none!important}
+/* In the dark look, a box an article painted white or near-white by hand (a sidebar's heading, a row of table headings) is a bright bar
+   on a dark page: the wiki's dark styles cover what is styled by class, not what an article sets on the element itself. web/app.js
+   (tidyArticle) marks those, and text in them that was set dark; here they get a quiet panel and the page's ink. Colour that means
+   something (a legend's swatch, a pastel cell) and a white ground behind a picture are not marked. */
+@media (prefers-color-scheme:dark){
+html:not(#lb) .lb-paper:not(#lb){background-color:rgba(255,255,255,.07)!important;color:var(--lb-ink)!important}
+html:not(#lb) .lb-ink:not(#lb){color:var(--lb-ink)!important}
+}
 </style>"""
+
+# An encyclopedia's own front page is named by the app (web/app.js: the window's title and the page's heading say "Wikipedia"), so its
+# page title, which is the file's name ("Main Page", "User:The other Kiwix guy/Landing"), is not shown. It is left out here, as the
+# page is served, and not by the app once the page is up: taken away afterwards, the title was drawn first, and the Mac app was seen to
+# leave a white bar where it had been, the size of the title's box to the point (a screenshot of Wikibooks' front page in the dark look;
+# no style rule paints anything there, and it could not be made to happen again in a test copy of the same window).
+FRONT_LOOK = b"""<style id="lb-front">#firstHeading,.firstHeading,.mw-body-header,.vector-page-titlebar{display:none!important}</style>"""
 
 
 # Lastbook's own pages in a pack (Sources and permissions): the window's font and colours, light and dark, clear so the window shows behind,
@@ -251,10 +280,11 @@ def own_look(data):
     return article_look(data, OWN_LOOK)
 
 
-def article_look(data, look=None):
-    """An encyclopedia page (HTML) with ARTICLE_LOOK added at the end of its head, or at its end when it has no head."""
+def article_look(data, look=None, front=False):
+    """An encyclopedia page (HTML) with ARTICLE_LOOK added at the end of its head, or at its end when it has no head.
+    front: the encyclopedia's own front page, which is shown without its page title (FRONT_LOOK)."""
     at = data.lower().find(b'</head>', 0, _upto(data) or len(data))
-    look = look or ARTICLE_LOOK
+    look = (look or ARTICLE_LOOK) + (FRONT_LOOK if front else b'')
     return data[:at] + look + data[at:] if at >= 0 else data + look
 
 

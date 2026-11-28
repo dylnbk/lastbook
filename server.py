@@ -2139,7 +2139,7 @@ class Handler(library.Handler):
         elif status == 200 and ('html' in mime or 'svg' in mime) and urllib.parse.urlsplit(self.path).path.startswith('/zim/'):
             data = saved_pages.article(data)
             if 'html' in mime:
-                data = saved_pages.article_look(data)
+                data = saved_pages.article_look(data, front=getattr(self, 'zim_front', False))    # engine/library.py says which page is the front one
         super().send_data(data, mime, status)
 
     def end_headers(self):

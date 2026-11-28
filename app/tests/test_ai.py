@@ -631,6 +631,11 @@ class Words(unittest.TestCase):
         seen, final, _ = self.shown(['<think>', 'on and on'])
         self.assertEqual((seen, final), ('', ''))
 
+    def test_leaked_tool_call_markup_is_not_shown(self):
+        seen, final, _ = self.shown(['Boil it [S1].', '<tool_', 'call>{"name":"search_library"}</tool_call>'])
+        self.assertEqual((seen, final), ('Boil it [S1].', 'Boil it [S1].'))
+        self.assertEqual(self.shown(['<tool_call>{"name":"x"}'])[:2], ('', ''))
+
     def test_messages_are_cut_to_the_models_context(self):
         long = 'word ' * 4000
         msgs = [{'role': 'system', 'content': 'rules'}, {'role': 'system', 'content': long}, {'role': 'user', 'content': 'old question'},

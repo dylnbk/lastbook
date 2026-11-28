@@ -99,6 +99,70 @@ def zim_main_path(arc):
   if not entry.is_redirect:break
   entry=entry.get_redirect_entry()
  return entry.path
+
+def _zim_title_forms(q):
+ """What was typed, as an article might be titled: as it is, with a capital first, each word capitalised, and all capitals when short (uk, dna)."""
+ q=' '.join(q.split());forms=[q,q[:1].upper()+q[1:],q.title()]
+ if len(q)<=5:forms.append(q.upper())
+ return list(dict.fromkeys(f for f in forms if f))
+
+def _zim_plain(title):return ''.join(c for c in title.casefold() if c.isalnum())
+
+def _zim_article(arc,entry):
+ """The article an entry leads to (redirects followed), or None for anything that is not a page to read."""
+ for _ in range(8):
+  if not entry.is_redirect:break
+  entry=entry.get_redirect_entry()
+ if entry.is_redirect or 'html' not in entry.get_item().mimetype:return None
+ return entry
+
+def zim_search(q,only='',part='best',each=8):
+ """Articles for q, as [{'title','collection','path','match'}], an encyclopedia at a time (only: the one file to look in).
+ A title that is another name for an article ("London, Greater London") is given as it is, with 'leads': the article's own title.
+ part 'best': the article whose title is what was typed ('match': 'title'; "uk" finds United Kingdom through its redirect), then
+ articles whose text matches ('text'), as before. An article is not the whole of a search for it: the text index put neither London
+ nor Tetanus' own page reliably first, and a title is what people type.
+ part 'titles': titles that contain the words ('titles'). Asked for on its own: on Wikipedia's 19 million entries a common beginning
+ took 2 to 6 seconds the first time (measured on a USB drive), and it must not hold up the rest."""
+ from libzim.reader import Archive
+ q=' '.join(str(q).split())[:200];hits=[];tried=failed=0
+ if not q:return hits
+ for path in sorted((ROOT/'collections').glob('*.zim')):
+  if path.name.startswith('.') or (only and path.name!=only):continue   # ._name.zim: what a Mac leaves beside a file on a drive formatted for every computer
+  try:zim_file(path.name)
+  except ValueError:continue
+  tried+=1
+  try:
+   with ZIM_LOCK:
+    if path.name not in ZIMS:ZIMS[path.name]=Archive(path)
+    arc=ZIMS[path.name]
+   def hit(entry,match):return {'title':entry.title,'collection':path.stem,'path':'zim/'+urllib.parse.quote(path.name)+'/'+urllib.parse.quote(entry.path,safe='/'),'match':match}
+   seen=set()
+   if part=='titles':
+    if not arc.has_title_index:continue
+    from libzim.suggestion import SuggestionSearcher
+    for p in SuggestionSearcher(arc).suggest(q).getResults(0,each*2):   # twice as many: several names often lead to one article
+     named=arc.get_entry_by_path(p);entry=_zim_article(arc,named)
+     if entry is None or entry.path in seen or len(seen)>=each:continue
+     seen.add(entry.path);h=hit(entry,'titles')
+     if named.title and _zim_plain(named.title)!=_zim_plain(entry.title):h['title'],h['leads']=named.title,entry.title   # another name, not another spelling
+     hits.append(h)
+    continue
+   for form in _zim_title_forms(q):
+    if not arc.has_entry_by_title(form):continue
+    entry=_zim_article(arc,arc.get_entry_by_title(form))
+    if entry is not None and entry.path not in seen:seen.add(entry.path);hits.append(hit(entry,'title'))
+    break
+   if not arc.has_fulltext_index:continue
+   from libzim.search import Searcher,Query
+   for p in Searcher(arc).search(Query().set_query(q)).getResults(0,each):
+    entry=arc.get_entry_by_path(p)
+    if entry.path not in seen:seen.add(entry.path);hits.append(hit(entry,'text'))
+  except Exception as e:  # one damaged file must not cost the answers from the others
+   failed+=1;print(f'collection search skipped {path.name}: {type(e).__name__}',flush=True)
+ if tried and failed==tried:raise ValueError('no collection could be searched')
+ return hits
+
 DB=ROOT/'search.sqlite'
 STYLE='''body{font:17px/1.65 system-ui,sans-serif;color:#202b30;background:#f8f6ef;max-width:1100px;margin:32px auto;padding:0 24px}a{color:#166456}aside{background:#e6ede4;padding:14px;margin-bottom:26px;font-size:14px}table{border-collapse:collapse;max-width:100%;overflow:auto;display:block}td,th{border:1px solid #bbc4bb;padding:8px}img,video{max-width:100%;height:auto}h1,h2,h3{line-height:1.2}pre{white-space:pre-wrap}'''
 
@@ -335,26 +399,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
    self.send_data(json.dumps(result).encode());return
   if url.path=='/api/collection-search':
    try:
-    from libzim.reader import Archive
-    from libzim.search import Searcher,Query
-    params=urllib.parse.parse_qs(url.query);q=params.get('q',[''])[0];hits=[];tried=failed=0
-    for path in (ROOT/'collections').glob('*.zim'):
-     try:zim_file(path.name)
-     except ValueError:continue
-     tried+=1
-     try:
-      with ZIM_LOCK:
-       if path.name not in ZIMS:ZIMS[path.name]=Archive(path)
-       arc=ZIMS[path.name]
-      if not arc.has_fulltext_index:continue
-      result=Searcher(arc).search(Query().set_query(q))
-      for p in result.getResults(0,8):
-       entry=arc.get_entry_by_path(p)
-       hits.append({'title':entry.title,'collection':path.stem,'path':'zim/'+urllib.parse.quote(path.name)+'/'+urllib.parse.quote(p,safe='/')})
-     except Exception as e:  # one damaged file must not cost the answers from the others
-      failed+=1;print(f'collection search skipped {path.name}: {type(e).__name__}',flush=True)
-    if tried and failed==tried:raise ValueError('no collection could be searched')
-    self.send_data(json.dumps(hits).encode())
+    params=urllib.parse.parse_qs(url.query)
+    self.send_data(json.dumps(zim_search(params.get('q',[''])[0],params.get('zim',[''])[0],params.get('part',['best'])[0])).encode())
    except CLIENT_GONE:pass
    except Exception:self.send_data(json.dumps({'error':'Encyclopedia search failed.'}).encode(),status=500)
    return
@@ -374,7 +420,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     if not entrypath:
      self.send_response(302);self.send_header('Location','/zim/'+urllib.parse.quote(name)+'/'+urllib.parse.quote(zim_main_path(arc),safe='/'));self.end_headers();return
     entry=arc.get_entry_by_path(entrypath);item=entry.get_item()
-    self.send_data(bytes(item.content),item.mimetype);return
+    try:front=item.path==zim_main_path(arc)   # the encyclopedia's own front page: served without its page title (engine/saved_pages.py, FRONT_LOOK)
+    except Exception:front=False              # an encyclopedia with no front page
+    self.zim_front=front
+    try:self.send_data(bytes(item.content),item.mimetype)
+    finally:self.zim_front=False              # one handler answers request after request on a connection that is kept open
+    return
    except CLIENT_GONE:return
    except Exception:self.send_data(b'Not found','text/plain; charset=utf-8',404);return  # libzim's own messages carry the full file path
   if url.path.endswith(('.html','.htm')):

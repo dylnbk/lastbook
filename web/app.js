@@ -8,6 +8,7 @@ const main = $('#main');
 const IN_WINDOW = location.protocol === 'lastbook:' || location.hostname === 'lastbook.invalid';   // the desktop app, not a browser over the server
 const ON_THIS_COMPUTER = (IN_WINDOW || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) && !window.LB_NO_SETUP;   // the app's window, or a browser on the computer the library is open on (app/shell_browser.py, python server.py)
 if (ON_THIS_COMPUTER) $('#sideSettings').hidden = false;   // Library and local AI (web/setup.html): answered only to this computer, so offered only on it
+// (the sidebar's Encyclopedias row goes when the library holds none: see libInfo, below)
 
 /* ---------------------------------------------------------------- icons -- */
 const I = {
@@ -106,6 +107,7 @@ async function api(u, opts) {
 }
 let LIB = null;
 const libInfo = () => LIB || (LIB = api('/api/library').catch(() => { LIB = null; return {} }));   // what this library holds; a failed ask is asked again. An older server leaves out zims, pins and sources: then everything stays offered.
+libInfo().then(i => { if (Array.isArray(i.zims) && !i.zims.length) $('#sideZims').hidden = true });   // a library with no encyclopedias (the Small one) has no row for them
 let TOPICS = null;
 async function topics() {
   if (TOPICS) return TOPICS;
@@ -290,7 +292,7 @@ async function route() {
     else if (v === 'search') await searchPage(q.get('q') || '', q.get('kind') || 'all');
     else if (v === 'library' || v === 'learn' || v === 'browse') await library();
     else if (v === 'prepare') await prepareHub();
-    else if (v === 'encyclopedias') await encyclopedias(q.get('q') || '');
+    else if (v === 'encyclopedias') await encyclopedias(q.get('q') || '', q.get('in') || '');
     else if (v === 'map') await MapView.page(main, q);
     else if (v === 'saved') await savedPage();
     else if (v === 'shelf') await shelfPage(parts[1], q.get('kind') || 'all', q.get('q') || '');
@@ -760,26 +762,56 @@ async function wiki(path, from, y) {
   const selfHref = '#/wiki/' + path;
   const mainPage = zimMain(zim);
   main.innerHTML = `<div class="rtop">${backButton(from || '#/encyclopedias')}<span id="wsave" class="dock">${saveButton({ key: 'w:' + path, title, href: selfHref, sub: zimLabel(zim) })}</span></div>
-    <h1 class="rtitle" id="wtitle">${esc(title)}</h1><div class="rsrc"><span class="zn">${esc(zimLabel(zim))} · </span>Community-written; check safety-critical steps against a manual${IN_WINDOW ? '' : ` · <a id="wopen" href="${src}" target="_blank" rel="noopener">open on its own</a>`}</div>
+    <h1 class="rtitle" id="wtitle">${esc(title)}</h1>
+    <div class="whead"><div class="rsrc"><span class="zn">${esc(zimLabel(zim))} · </span>Community-written; check safety-critical steps against a manual${IN_WINDOW ? '' : ` · <a id="wopen" href="${src}" target="_blank" rel="noopener">open on its own</a>`}</div>
+      <form class="top-search zfind" role="search" id="zfind"><label class="sr" for="zfq">Find an article in ${esc(zimLabel(zim))}</label><input id="zfq" type="search" autocomplete="off" placeholder="Find an article" enterkeyhint="search" role="combobox" aria-expanded="false" aria-controls="zpop" aria-autocomplete="list"><button aria-hidden="true" tabindex="-1">${ico('search')}</button><div class="zpop" id="zpop" role="listbox" aria-label="Articles" hidden></div></form></div>
     <iframe class="frame" id="wframe" title="${esc(title)}" src="${src}"></iframe>`;
   const f = $('#wframe');
+  zimFinder(zim, from);
   // The toolbar names the encyclopedia, and the article once the article's own title has scrolled up out of the frame, as a large title does
   const barName = () => { const n = f.lbName, b = $('#tbTitle'), t = n && f.contentWindow.scrollY > n.at - 4 ? n.nt : zimLabel(zim); if (b.textContent !== t) b.textContent = b.title = t };
-  // One scroller: the frame fills the rest of the window, so the page around it never scrolls as well
-  const fit = () => { if (!f.isConnected) return; f.style.height = Math.max(160, innerHeight - (f.getBoundingClientRect().top + scrollY) - parseFloat(getComputedStyle(document.body).paddingBottom || 0)) + 'px' };
+  // One scroller: the frame fills the rest of the window, so the page around it never scrolls as well. It runs from where the page begins
+  // (right of a sidebar that stays) to the window's own right edge: the article's scrollbar is then where a window's is, not down the middle
+  // of a wide window, and a scroll with the pointer beside the text moves the article. The article keeps to the page's column: it is told
+  // how far in that begins and ends (--lb-gutter-l and -r, read by the look in engine/saved_pages.py).
+  let gut = '';
+  const tell = () => {
+    try {
+      const de = f.contentDocument && f.contentDocument.documentElement;
+      if (!de || de.lbGut === gut) return;
+      const [l, r] = gut.split(' '); de.style.setProperty('--lb-gutter-l', l); de.style.setProperty('--lb-gutter-r', r); de.lbGut = gut;
+    } catch { }
+  };
+  const fit = () => {
+    if (!f.isConnected) return;
+    const m = main.getBoundingClientRect(), ms = getComputedStyle(main), left = m.left + parseFloat(ms.paddingLeft), right = m.right - parseFloat(ms.paddingRight);
+    const l = Math.max(0, left - (parseFloat(getComputedStyle(document.body).paddingLeft) || 0)), r = Math.max(0, html.clientWidth - right);   // not rounded: half a point over the window's edge and the whole page scrolls sideways
+    f.style.marginLeft = -l + 'px'; f.style.width = (right - left + l + r) + 'px';
+    gut = l + 'px ' + r + 'px'; tell();
+    f.style.height = Math.max(160, innerHeight - (f.getBoundingClientRect().top + scrollY) - parseFloat(getComputedStyle(document.body).paddingBottom || 0)) + 'px';
+  };
   fit(); window.onresize = fit;
+  // The sidebar shown or hidden moves the page with no change to the window: the page's own width says so. The dark look and the light
+  // one mark different boxes in an article (tidyArticle): marked again when the system changes between them.
+  const sized = new ResizeObserver(fit); sized.observe(document.body);
+  const dark = matchMedia('(prefers-color-scheme:dark)'), relook = () => { if (f.lbTidy && f.lbTidy.paper) try { f.lbTidy.paper() } catch { } };
+  dark.addEventListener('change', relook);
+  leaving = () => { sized.disconnect(); dark.removeEventListener('change', relook) };
   // The frame's scrolling is read from here, every frame while it moves and ten times a second when it rests. The Mac app runs no script in
   // an article, and then no listener on it is ever called, its scroll events included. Once the text goes under the frame's top edge the
   // platform's separator shows there; the toolbar names the article; the reading place is kept for Back; a wide table fades at its edges.
-  let lastY = -1, moved = 0;
+  let lastY = -1, moved = 0, lastDoc = null, docAt = 0;
   const watch = () => {
     if (!f.isConnected) return;
     const fw = f.contentWindow, t = f.lbTidy, now = performance.now();
-    if (fw && fw.document.readyState === 'complete') {
+    let doc = null; try { doc = fw && fw.document } catch { }
+    if (doc !== lastDoc) { lastDoc = doc; docAt = now }
+    tell();   // a page that has just begun to arrive (a link followed inside the frame) learns its column before it is first drawn
+    if (doc && doc.readyState === 'complete') {
       const y = fw.scrollY;
       if (y !== lastY) { lastY = y; moved = now; f.classList.toggle('scrolled', y > 2); scrolls[current] = y; barName() }
       if (t) for (const b of t.boxes) if (b.lbX !== b.scrollLeft) { b.lbX = b.scrollLeft; moved = now; t.edge(b) }
-    }
+    } else if (now - docAt < 10000) moved = now;   // on its way in: looked at every frame, for ten seconds at most
     if (now - moved < 500) requestAnimationFrame(watch); else setTimeout(watch, 100);
   };
   watch();
@@ -804,7 +836,7 @@ async function wiki(path, from, y) {
       if (!m[2] && !raw) return;   // the bare address, on its way to the front page
       const front = decodeURIComponent(loc) === await mainPage;   // the front page is named by its file, such as App/IntroPage: the encyclopedia's name says it instead
       if (f.contentDocument !== fd) return;
-      if (front && own) own.style.setProperty('display', 'none', 'important');   // the skin sets its own display, which the hidden attribute does not beat
+      if (front && own) own.style.setProperty('display', 'none', 'important');   // an older server's page still shows its title (a newer one leaves it out as it serves the page: FRONT_LOOK); the skin sets its own display, which the hidden attribute does not beat
       main.classList.toggle('own-title', front);   // then the app's heading names it
       const nt = front ? zimLabel(zim) : raw || p.split('/').pop().replace(/_/g, ' '), sub = front ? 'Encyclopedia' : zimLabel(zim);
       $('#wtitle').textContent = nt; if ($('#wopen')) $('#wopen').href = loc; setTitle(nt, '', zimLabel(zim));
@@ -854,8 +886,22 @@ function tidyArticle(fd) {
   }
   // Anything else still wider than the column (a bar chart, a box of fixed width, a group set inline) gets a box too, now and after a resize.
   const de = fd.documentElement;
-  const rest = () => {
-    if (de.scrollWidth <= de.clientWidth + 1) return;
+  // A box set to the column's whole width with padding or a border of its own is wider than the column by just that much (the front
+  // page of Wikibooks, by ten points: the whole page then sat in a box that scrolled sideways, faded at its right edge). Counting the
+  // padding inside the width mends it, and nothing needs to scroll.
+  const mend = (e, out) => {
+    const cs = fw.getComputedStyle(e);
+    if (cs.boxSizing !== 'content-box' || cs.display.startsWith('inline') || cs.display.startsWith('table')) return false;
+    const extra = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth);
+    if (!extra || e.getBoundingClientRect().width - extra > root.clientWidth + 1) return false;
+    e.style.setProperty('box-sizing', 'border-box');
+    if (!out(e)) return true;
+    e.style.removeProperty('box-sizing'); return false;
+  };
+  const rest = (again = 0) => {
+    // Against the column, not the window: the article has room at each side now (its gutters), and a box that ran into that room
+    // would otherwise go unnoticed until it was wider than the frame.
+    if (de.scrollWidth <= de.clientWidth + 1 && root.scrollWidth <= root.clientWidth + 1) return;
     const cw = root.getBoundingClientRect(), out = e => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.right > cw.right + 1 || r.left < cw.left - 1) };
     const found = [];
     for (const e of root.querySelectorAll('*')) {
@@ -865,7 +911,9 @@ function tidyArticle(fd) {
       const cs = fw.getComputedStyle(e); if (cs.position === 'absolute' || cs.position === 'fixed') continue;
       found.push(e);
     }
-    found.forEach(e => { const b = wrap(e, fw.getComputedStyle(e)); edge(b); ro.observe(b) });
+    let mended = 0;
+    found.forEach(e => { if (mend(e, out)) { mended++; return } const b = wrap(e, fw.getComputedStyle(e)); edge(b); ro.observe(b) });
+    if (mended && again < 3) rest(again + 1);   // what was inside a mended box and still too wide was passed over as its parent's to deal with
   };
   for (const li of root.querySelectorAll('table li')) {
     const s = fw.getComputedStyle(li), list = li.parentElement;
@@ -896,8 +944,40 @@ function tidyArticle(fd) {
   for (const p of root.querySelectorAll('p')) if (!p.textContent.trim() && !p.querySelector('img,svg,video,audio,iframe,input,math,object')) gone.push(p);
   gone.forEach(e => e.style.setProperty('display', 'none', 'important'));
   rest(); let rt = 0; new fw.ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(rest, 200) }).observe(root);
+  // In the dark look, what an article painted white or near-white on the element itself: marked, and the look gives it a quiet panel and
+  // the page's ink (engine/saved_pages.py: .lb-paper, .lb-ink). The wiki's own dark styles reach what is styled by class; these they
+  // leave bright, with dark text. Not marked: colour that means something (anything not near-white), a small empty box (a legend's
+  // swatch), a picture or the ground behind one (a diagram drawn in black needs its white). Marked afresh when the system changes
+  // between light and dark: in the light look nothing is, and the page is as the wiki made it.
+  const rgb = c => { const m = /rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?\)/.exec(c); return m && (m[4] === undefined || +m[4] >= 0.5) ? [+m[1], +m[2], +m[3]] : null };
+  const nearWhite = c => { const v = rgb(c); if (!v) return false; const lo = Math.min(...v); return lo >= 228 && Math.max(...v) - lo <= 28 };
+  const paper = () => {
+    for (const e of root.querySelectorAll('.lb-paper,.lb-ink')) e.classList.remove('lb-paper', 'lb-ink');
+    if (!fw.matchMedia('(prefers-color-scheme:dark)').matches) return 0;
+    const marked = [];
+    for (const e of root.querySelectorAll('*')) {
+      if (/^(IMG|SVG|CANVAS|VIDEO|OBJECT|INPUT|BUTTON|SELECT|TEXTAREA|MATH)$/i.test(e.tagName)) continue;
+      const cs = fw.getComputedStyle(e);
+      if (cs.backgroundColor === 'rgba(0, 0, 0, 0)' || cs.backgroundImage !== 'none' || !nearWhite(cs.backgroundColor)) continue;
+      if (e.querySelector('img,svg,canvas,video,object,math')) continue;
+      const r = e.getBoundingClientRect();
+      if (r.width <= 48 && r.height <= 48 && !e.textContent.trim()) continue;
+      marked.push(e);
+    }
+    for (const e of marked) e.classList.add('lb-paper');
+    // Text inside one that was set dark for the white it stood on, and stands on nothing of its own
+    for (const box of marked) for (const e of box.querySelectorAll('*')) {
+      if (e.classList.contains('lb-paper') || e.tagName === 'A' || e.closest('a')) continue;
+      const cs = fw.getComputedStyle(e), v = rgb(cs.color);
+      if (!v || Math.max(...v) > 110) continue;
+      let ground = e; while (ground !== box && fw.getComputedStyle(ground).backgroundColor === 'rgba(0, 0, 0, 0)') ground = ground.parentElement;
+      if (ground === box || ground.classList.contains('lb-paper')) e.classList.add('lb-ink');
+    }
+    return marked.length;
+  };
+  paper();
   fd.documentElement.dataset.lbTidy = boxes.length;
-  return { boxes, edge };   // boxes: also those rest() adds later
+  return { boxes, edge, paper };   // boxes: also those rest() adds later
 }
 const roman = n => { let s = ''; for (const [v, r] of [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']]) for (; n >= v; n -= v) s += r; return s };
 // The article's stylesheet (engine/saved_pages.py) reads these: the window's text colours and its accent, which only this page knows
@@ -913,27 +993,115 @@ const ZIMS = [['mdwiki_en_all_maxi_2025-11.zim', 'Medical encyclopedia', 'MDWiki
 ['appropedia_en_all_maxi_2026-02.zim', 'Appropedia', 'Appropriate technology: water, sanitation, energy and building projects.', 'repair'],
 ['wikipedia_en_all_nopic_2026-06.zim', 'Wikipedia', 'The full English encyclopedia, text only (no pictures).', 'wiki']];
 const zimsHere = async () => { const here = (await libInfo()).zims; return here ? ZIMS.filter(z => here.includes(z[0])) : ZIMS };
-async function encyclopedias(q) {
+// Found articles, in the order they are shown. One whose title is what was typed comes first, whichever encyclopedia it is in: asked
+// for "london", the article London, not the eighth page that mentions it. After those, each encyclopedia's best in turn (its first,
+// then its second), the medical one leading each round as it always led the list: no encyclopedia waits behind all of another's.
+const ZORD = ['mdwiki', 'wikibooks', 'appropedia', 'wikipedia'];
+function zimOrder(hits) {
+  const turn = {}, ord = h => (i => i < 0 ? ZORD.length : i)(ZORD.findIndex(k => h.collection.startsWith(k)));
+  return hits.map(h => ({ h, k: (h.match === 'title' ? 0 : 1000) + (turn[h.collection + h.match] = (turn[h.collection + h.match] || 0) + 1) * 10 + ord(h) })).sort((a, b) => a.k - b.k).map(x => x.h);
+}
+// part: 'best' (the article by that name, then those that mention the words) or 'titles' (titles holding the words; engine/library.py, zim_search)
+const zimAsk = (q, zim, part, signal) => fetch('/api/collection-search?q=' + encodeURIComponent(q) + (zim ? '&zim=' + encodeURIComponent(zim) : '') + '&part=' + part, { signal })
+  .then(async r => { const d = await r.json().catch(() => null); if (!r.ok || !Array.isArray(d)) throw new Error((d && d.error) || 'Search error'); return d });
+const zimHref = (h, from) => '#/wiki/' + h.path.replace(/^zim\//, '') + '?' + (from || fromQ());
+const zimNote = h => esc(zimLabel(h.collection)) + (h.leads ? ' · another name for ' + esc(h.leads) : h.match === 'title' ? ' · the article by this name' : '');
+const zimRow = (h, from) => `<li><a class="row" href="${esc(zimHref(h, from))}"><span class="k">${ico('wiki')}</span><span><b>${esc(h.title)}</b><small>${zimNote(h)}</small></span></a></li>`;
+async function encyclopedias(q, only) {
   setTitle('Encyclopedias');
   const zims = await zimsHere();
   if (!zims.length) { main.innerHTML = `<h1>Encyclopedias</h1><p class="lead">This download has no encyclopedias.</p>`; return }
+  if (!zims.some(z => z[0] === only)) only = '';
+  const addr = (nq, f) => '#/encyclopedias?q=' + encodeURIComponent(nq) + (f ? '&in=' + encodeURIComponent(f) : '');
   main.innerHTML = `<h1>Encyclopedias</h1><p class="lead">${['', 'One complete encyclopedia', 'Two complete encyclopedias', 'Three complete encyclopedias', 'Four complete encyclopedias'][zims.length]}. Community-written: good for background — use the guides’ manuals for safety-critical steps.</p>
-  <div style="margin:16px 0">${searchBox('zq', q, 'e.g. tetanus, solar panel, sourdough')}</div><div id="zres"></div>
+  <div style="margin:16px 0 0">${searchBox('zq', q, 'e.g. tetanus, solar panel, sourdough')}</div>
+  ${zims.length > 1 ? `<div class="chips" role="group" aria-label="Look in" style="margin-top:12px" id="zin">${[['', 'All of them'], ...zims].map(([f, l]) => `<a class="chip ${f === only ? 'on' : ''}" aria-pressed="${f === only}" data-zim="${esc(f)}" href="${esc(addr(q, f))}">${esc(l)}</a>`).join('')}</div>` : ''}
+  <div id="zres"></div>
   ${secHead('Open one')}<div class="cards2">${zims.map(z => `<a class="card" href="#/wiki/${z[0]}/?from=${encodeURIComponent('#/encyclopedias')}"><span class="ico">${ico(z[3])}</span><b>${esc(z[1])}</b><small>${esc(z[2])}</small></a>`).join('')}</div>`;
-  $('#zqF').addEventListener('submit', e => { e.preventDefault(); location.hash = '#/encyclopedias?q=' + encodeURIComponent($('#zq').value.trim()) });
-  if (q) zimResults(q, $('#zres'), 40);
+  // As it is typed, as on the search page: the results and the address follow, and a search is one step back, not one a letter
+  const input = $('#zq'); let tmr, fresh = true;
+  const go = (nq, commit) => {
+    if (nq === q) { if (commit) fresh = true; return }
+    if (fresh) pushHere(addr(nq, only)); else history.replaceState(null, '', addr(nq, only));
+    fresh = !!commit; q = nq;
+    $$('#zin a').forEach(a => a.href = addr(nq, a.dataset.zim));
+    zimFind(q, only, $('#zres'));
+  };
+  $('#zqF').addEventListener('submit', e => { e.preventDefault(); clearTimeout(tmr); input.blur(); go(input.value.trim(), true) });
+  input.addEventListener('input', () => { clearTimeout(tmr); tmr = setTimeout(() => go(input.value.trim(), false), 350) });
+  zimFind(q, only, $('#zres'));
+  if (!q && matchMedia('(hover:hover)').matches) setTimeout(() => input.focus({ preventScroll: true }), 50);
+}
+// Everything the encyclopedias have for q, into el. The article by that name and the articles that mention the words come together and
+// first. The titles that hold the words are asked for separately and shown when they arrive: on Wikipedia's 19 million titles that
+// took 2 to 6 seconds the first time a common word was typed, and nothing else should wait for it. A newer search ends an older one.
+let zimSeq = 0, zimStop = null;
+function zimFind(q, only, el, from) {
+  const seq = ++zimSeq; if (zimStop) zimStop.abort(); zimStop = new AbortController();
+  if (!el) return;
+  if (!q) { el.innerHTML = ''; return }
+  const signal = zimStop.signal, mine = () => seq === zimSeq && el.isConnected, list = hits => `<ul class="list">${hits.map(h => zimRow(h, from)).join('')}</ul>`;
+  let best = null, titles = q.length >= 3 ? null : [], failed = '';
+  const draw = () => {
+    if (!mine()) return;
+    const exact = (best || []).filter(h => h.match === 'title'), seen = new Set(exact.map(h => h.path));
+    const named = (titles || []).filter(h => !seen.has(h.path) && seen.add(h.path)), text = (best || []).filter(h => h.match !== 'title' && !seen.has(h.path));
+    if (failed) { el.innerHTML = `<p class="muted" style="margin-top:16px">Encyclopedia search isn’t available right now (${esc(failed)}).</p>`; return }
+    if (best && titles && !exact.length && !named.length && !text.length) { el.innerHTML = `<div class="empty"><span class="e-ico">${ico('wiki')}</span><b>No articles found</b><p>Try another word for the same thing${only ? ', or look in all of them' : ''}.</p></div>`; return }
+    el.innerHTML = `<div class="zfound" aria-live="polite">${exact.length ? list(exact) : ''}
+      ${named.length ? `<h2>Titles with ${q.includes(' ') ? 'these words' : 'this word'}</h2>${list(named)}` : titles === null && best ? '<p class="small muted">Looking through the titles…</p>' : ''}
+      ${text.length ? `<h2>Mentioned in</h2>${list(text)}` : best === null ? '<p class="loading">Searching the encyclopedias…</p>' : ''}</div>`;
+  };
+  draw();
+  zimAsk(q, only, 'best', signal).then(d => { best = zimOrder(d); draw() }).catch(e => { if (e.name !== 'AbortError') { failed = e.message; draw() } });
+  if (titles === null) zimAsk(q, only, 'titles', signal).then(d => { titles = zimOrder(d); draw() }).catch(e => { if (e.name !== 'AbortError') { titles = []; draw() } });
 }
 // heading: part of a wider search, shown under that heading only when something matched. Answers whether anything did.
 async function zimResults(q, el, max = 8, heading = '') {
   el.innerHTML = heading ? '' : '<p class="loading">Searching the encyclopedias…</p>';
   try {
-    const hits = await api('/api/collection-search?q=' + encodeURIComponent(q));
+    const hits = zimOrder(await zimAsk(q, '', 'best'));
     if (!hits.length) { el.innerHTML = heading ? '' : `<div class="empty"><span class="e-ico">${ico('wiki')}</span><b>No articles found</b><p>Try another word for the same thing.</p></div>`; return false }
-    const ord = ['mdwiki', 'wikibooks', 'appropedia', 'wikipedia'];
-    hits.sort((a, b) => ord.findIndex(k => a.collection.startsWith(k)) - ord.findIndex(k => b.collection.startsWith(k)));
-    el.innerHTML = `${heading ? `<h2>${heading}</h2>` : ''}<ul class="list">${hits.slice(0, max).map(h => `<li><a class="row" href="#/wiki/${esc(h.path.replace(/^zim\//, ''))}?${fromQ()}"><span class="k">${ico('wiki')}</span><span><b>${esc(h.title)}</b><small>${esc(zimLabel(h.collection))}</small></span></a></li>`).join('')}</ul>`;
+    el.innerHTML = `${heading ? secHead(heading, '', `<a href="#/encyclopedias?q=${encodeURIComponent(q)}">See all</a>`) : ''}<ul class="list">${hits.slice(0, max).map(h => zimRow(h)).join('')}</ul>`;
     return true;
   } catch (e) { el.innerHTML = heading ? '' : `<p class="muted">Encyclopedia search isn’t available right now (${esc(e.message)}).</p>`; return false }
+}
+// "Find an article", over an article: another one in the encyclopedia being read, without going back to a search page first. What
+// it finds opens under the field: the article by that name, then titles with the words, then articles that mention them.
+function zimFinder(zim, from) {
+  const form = $('#zfind'), input = $('#zfq'), pop = $('#zpop'); if (!form) return;
+  let seq = 0, stop = null, tmr, rows = [], at = -1, q = '';
+  const close = () => { pop.hidden = true; input.setAttribute('aria-expanded', 'false'); at = -1 };
+  const mark = () => rows.forEach((a, i) => { a.classList.toggle('on', i === at); if (i === at) { input.setAttribute('aria-activedescendant', a.id); a.scrollIntoView({ block: 'nearest' }) } });
+  const draw = (best, titles) => {
+    const exact = (best || []).filter(h => h.match === 'title'), seen = new Set(exact.map(h => h.path));
+    const named = (titles || []).filter(h => !seen.has(h.path) && seen.add(h.path)), text = (best || []).filter(h => h.match !== 'title' && !seen.has(h.path)).slice(0, 6);
+    let n = 0; const row = h => `<a class="zrow" role="option" id="zo${n++}" href="${esc(zimHref(h, 'from=' + encodeURIComponent(from || '#/encyclopedias')))}"><b>${esc(h.title)}</b>${h.leads ? `<small>another name for ${esc(h.leads)}</small>` : ''}</a>`;
+    pop.innerHTML = (exact.map(row).join('') + (named.length ? `<p class="zgroup">Titles</p>${named.map(row).join('')}` : titles === null && best ? '<p class="zgroup">Looking through the titles…</p>' : '')
+      + (text.length ? `<p class="zgroup">Mentioned in</p>${text.map(row).join('')}` : '') || (best && titles ? '<p class="zgroup">No article by that name here.</p>' : '<p class="zgroup">Searching…</p>'))
+      + `<a class="zrow all" role="option" id="zo${n++}" href="#/encyclopedias?q=${encodeURIComponent(q)}">Look in all the encyclopedias for “${esc(q)}”</a>`;
+    rows = $$('a.zrow', pop); at = Math.min(at, rows.length - 1); mark();
+    pop.hidden = false; input.setAttribute('aria-expanded', 'true');
+  };
+  const find = () => {
+    const mine = ++seq; if (stop) stop.abort(); stop = new AbortController();
+    q = input.value.trim(); at = -1;
+    if (!q) return close();
+    let best = null, titles = q.length >= 3 ? null : [];
+    const show = () => { if (mine === seq && form.isConnected) draw(best, titles) };
+    show();
+    zimAsk(q, zim, 'best', stop.signal).then(d => { best = d; show() }).catch(e => { if (e.name !== 'AbortError') { best = []; show() } });
+    if (titles === null) zimAsk(q, zim, 'titles', stop.signal).then(d => { titles = d; show() }).catch(e => { if (e.name !== 'AbortError') { titles = []; show() } });
+  };
+  input.addEventListener('input', () => { clearTimeout(tmr); tmr = setTimeout(find, 250) });
+  input.addEventListener('focus', () => { if (input.value.trim() && pop.innerHTML) { pop.hidden = false; input.setAttribute('aria-expanded', 'true') } });
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.stopPropagation(); if (pop.hidden) input.blur(); else close() }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { if (!rows.length || pop.hidden) return; e.preventDefault(); at = (at + (e.key === 'ArrowDown' ? 1 : -1) + rows.length + (at < 0 && e.key === 'ArrowUp' ? 1 : 0)) % rows.length; mark() }
+  });
+  form.addEventListener('submit', e => { e.preventDefault(); clearTimeout(tmr); const a = rows[at] || (seq && q === input.value.trim() ? rows[0] : null); if (a && !pop.hidden) { close(); input.blur(); location.hash = a.getAttribute('href') } else find() });
+  form.addEventListener('focusout', () => setTimeout(() => { if (form.isConnected && !form.contains(document.activeElement)) close() }, 120));   // the article is a frame: a click in it reaches no listener here, but the field loses the focus
+  pop.addEventListener('click', e => { if (e.target.closest('a.zrow')) { close(); input.blur() } });
 }
 
 /* ------------------------------------------------------------- search -- */

@@ -475,12 +475,13 @@ SYSTEM_TEXT_ONLY = SYSTEM.replace(', view_page when a diagram or table matters',
 ROUND_TOKENS = 1800
 
 
-THINK = re.compile(r'<think>.*?(</think>|$)', re.S)
+THINK = re.compile(r'<(think|tool_call)>.*?(</\1>|$)', re.S)
 
 
 class _Shown:
-    """What the person sees of a model's words as they come: not the thinking some models write between <think> marks
-    (a model server that knows the model takes those out itself; this is for one that does not)."""
+    """What the person sees of a model's words as they come: not the thinking some models write between <think> marks,
+    nor raw <tool_call> markup a model occasionally writes when tools are off (a model server that knows the model takes
+    those out itself; this is for one that does not)."""
 
     def __init__(self, wrote, set_state):
         self.wrote, self.set_state = wrote, set_state
@@ -491,9 +492,11 @@ class _Shown:
         if self.all.count('<think>') > self.all.count('</think>'):
             self.set_state('thinking')
             return
+        if self.all.count('<tool_call>') > self.all.count('</tool_call>'):
+            return
         seen = THINK.sub('', self.all).lstrip()
         cut = seen.rfind('<')
-        if cut >= 0 and '<think>'.startswith(seen[cut:]):       # the start of a mark may be all that has arrived of it
+        if cut >= 0 and any(tag.startswith(seen[cut:]) for tag in ('<think>', '<tool_call>')):       # the start of a mark may be all that has arrived of it
             seen = seen[:cut]
         if len(seen) > self.sent:
             self.wrote(seen[self.sent:])

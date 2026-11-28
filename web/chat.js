@@ -17,13 +17,14 @@ const Chat = (() => {
   const STATES = { starting: 'Starting the local AI…', thinking: 'Thinking…', searching: 'Searching the library…', reading: 'Reading the pages it found…', writing: 'Writing the answer…' };
   // Where an answer is: search, then read, then write (none yet while the local AI starts). A later round can search again, so a step can light up a second time.
   const STAGES = ['Search', 'Read', 'Write'], STAGE_AT = { starting: -1, thinking: 0, searching: 0, reading: 1, writing: 2 };
-  function progress(m) {
-    const at = STAGE_AT[m.state] ?? 0, pct = m.state === 'starting' && m.pct ? Math.max(0, Math.min(100, +m.pct || 0)) : null;
-    const stages = STAGES.map((t, i) => `<li class="${i < at ? 'done' : i === at ? 'now' : ''}">${t}</li>`).join('');
-    return `<ol class="wk-stages" aria-hidden="true">${stages}</ol><span class="wk-bar${pct === null ? ' run' : ''}" aria-hidden="true"><span${pct === null ? '' : ` style="width:${pct}%"`}></span></span>`;
+  function liveScaffold() {
+    const stages = STAGES.map(t => `<li>${t}</li>`).join('');
+    return `<div class="working"><b class="wk-lbl"></b><ol class="wk-stages" aria-hidden="true">${stages}</ol><span class="wk-bar run" aria-hidden="true"><span></span></span><ul class="steps" hidden></ul></div>`
+      + `<div class="ans-err-slot" hidden></div><div class="answer" hidden></div><div class="prefound" hidden></div>`;
   }
   let chats = load(), live = {};   // live[chatId] = {abort, state, steps}
   let status = null;
+  let pinned = true, lastY = 0;    // follows a live answer until the person scrolls up; again once they are back at the end
 
   // Kept in the library's own folder, one conversation at a time (web/userstore.js); a phone the library is shared with keeps its own.
   function load() { try { return JSON.parse(LBStorage.getItem('sg.chats')) || [] } catch { return [] } }
@@ -71,6 +72,7 @@ const Chat = (() => {
         <div class="ai-setup" id="aiSetup" hidden></div>
         <div class="chat-log" id="chatLog" role="log" aria-live="polite" aria-label="Conversation"></div>
         <form class="composer" id="composer">
+          <button type="button" class="chat-jump" id="chatJump" hidden>${ico('down')}<span>Jump to latest</span></button>
           <div class="ctxchip" id="ctxChip" hidden></div>
           <div class="comp-row">
             <label class="sr" for="chatIn">Your question</label>
@@ -80,6 +82,7 @@ const Chat = (() => {
           <p class="comp-note">Answers come from the library on this computer and can be wrong. Check the linked pages; get trained help for anything serious.</p>
         </form>
       </section></div>`;
+    pinned = true; lastY = scrollY;
     renderSide(); renderCtx(); renderLog();
     const ta = $('#chatIn');
     ta.addEventListener('input', autosize);
@@ -88,6 +91,13 @@ const Chat = (() => {
       if (e.key === 'Escape') stop();
     });
     $('#composer').addEventListener('submit', e => { e.preventDefault(); if (busy()) return stop(); send(ta.value) });
+    $('#chatJump').onclick = () => {
+      pinned = true;
+      const target = tailY();
+      if (busy()) { window.scrollTo(0, target); lastY = scrollY }
+      else window.scrollTo({ top: target, behavior: 'smooth' });
+      syncJump();
+    };
     $('#openSide').onclick = () => $('#chatSide').classList.add('open');
     $('#closeSide').onclick = () => $('#chatSide').classList.remove('open');
     $('#keepChats').onchange = e => {
@@ -95,7 +105,9 @@ const Chat = (() => {
       if (!e.target.checked) { try { LBStorage.removeItem('sg.chats') } catch { } toast('Chats will be forgotten when you close this page') } else { persist(); toast('Chats will be kept ' + LBStorage.words().at) }
     };
     $('#clearChats').onclick = () => { if (!confirm('Delete all chats ' + LBStorage.words().at + '?')) return; Object.values(live).forEach(l => l.abort && l.abort()); chats = []; try { LBStorage.removeItem('sg.chats') } catch { } location.hash = '#/ask' };
-    leaving = () => { document.removeEventListener('keydown', escStop); if (typeof Models !== 'undefined') Models.close() };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('wheel', onWheel, { passive: true });
+    leaving = () => { document.removeEventListener('keydown', escStop); window.removeEventListener('scroll', onScroll); window.removeEventListener('wheel', onWheel); if (typeof Models !== 'undefined') Models.close() };
     document.addEventListener('keydown', escStop);
     statusLine();
     // The model picker, on the computer the library is open on (a phone it is shared with asks questions; it does not choose what answers)
@@ -104,7 +116,9 @@ const Chat = (() => {
     if (initial && !cur) { history.replaceState(null, '', '#/ask'); send(initial) }
     else if (matchMedia('(hover:hover)').matches) setTimeout(() => ta.focus({ preventScroll: true }), 60);
     const y = scrolls[here()];
-    if (y != null) requestAnimationFrame(() => scrollTo(0, y)); else if (cur && cur.messages.length) scrollEnd(true); else scrollTo(0, 0);   // a new chat opens at its top
+    if (y != null) requestAnimationFrame(() => { window.scrollTo(0, y); lastY = scrollY; pinned = tailY() - scrollY <= 16; syncJump() });
+    else if (cur && cur.messages.length) requestAnimationFrame(() => follow(true));
+    else { window.scrollTo(0, 0); lastY = 0; pinned = true; syncJump() }   // a new chat opens at its top
   }
   const escStop = e => { if (e.key === 'Escape' && busy()) stop() };
   function autosize() { const ta = $('#chatIn'); if (!ta) return; ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 180) + 'px' }
@@ -217,8 +231,13 @@ const Chat = (() => {
       fitEmpty();
       return;
     }
-    log.innerHTML = cur.messages.map((m, i) => m.role === 'user' ? `<div class="msg user"><div class="bubble">${esc(m.content)}</div></div>` : `<div class="msg bot" id="m${i}">${botHtml(m, i)}</div>`).join('');
+    const liveAt = cur && live[cur.id] && live[cur.id].running ? cur.messages.length - 1 : -1;
+    log.innerHTML = cur.messages.map((m, i) => m.role === 'user'
+      ? `<div class="msg user"><div class="bubble">${esc(m.content)}</div></div>`
+      : `<div class="msg bot" id="m${i}">${i === liveAt ? '' : botHtml(m, i)}</div>`).join('');
+    if (liveAt >= 0) syncLive($('#m' + liveAt), cur.messages[liveAt]);
     wire(log);
+    syncJump();
   }
   // The page itself never scrolls while a chat is empty: in a window too short for every suggestion (or with lines wrapped narrow beside
   // the chats column), the last ones go, a row at a time down to one row, then the note under them, the introduction and the mark.
@@ -233,21 +252,102 @@ const Chat = (() => {
     for (const x of extra) if (over()) x.style.display = 'none';
   }
   addEventListener('resize', () => { if ($('.chat-empty')) fitEmpty() });
+  // Updates a live answer in place: the working box is created once so its spinner and sweeping bar never restart on each token,
+  // and the steps, text and pages found so far are each replaced only when their own content changed.
+  function syncLive(el, m) {
+    if (el.dataset.live !== '1') {
+      el.innerHTML = liveScaffold();
+      el.dataset.live = '1';
+    }
+    const lbl = $('.wk-lbl', el);
+    const title = (STATES[m.state] || 'Working…') + (m.state === 'starting' && m.pct ? ` ${m.pct}%` : '');
+    if (lbl.textContent !== title) lbl.textContent = title;
+    const at = STAGE_AT[m.state] ?? 0;
+    $$('.wk-stages li', el).forEach((li, k) => {
+      const cls = k < at ? 'done' : k === at ? 'now' : '';
+      if (li.className !== cls) li.className = cls;
+    });
+    const bar = $('.wk-bar', el), fill = bar.firstElementChild;
+    const pct = m.state === 'starting' && m.pct ? Math.max(0, Math.min(100, +m.pct || 0)) : null;
+    if (pct === null) {
+      if (!bar.classList.contains('run')) bar.classList.add('run');
+      if (fill.style.width) fill.style.width = '';
+    } else {
+      if (bar.classList.contains('run')) bar.classList.remove('run');
+      const w = pct + '%';
+      if (fill.style.width !== w) fill.style.width = w;
+    }
+    const stepsEl = $('.steps', el);
+    const stepsHtml = (m.steps || []).map(s => `<li>${stepText(s)}</li>`).join('');
+    if (stepsEl._v !== stepsHtml) {
+      stepsEl._v = stepsHtml;
+      stepsEl.innerHTML = stepsHtml;
+      stepsEl.hidden = !stepsHtml;
+    }
+    const errEl = $('.ans-err-slot', el);
+    const errKey = (m.error || '') + '\0' + (m.offline ? '1' : '0');
+    if (errEl._v !== errKey) {
+      errEl._v = errKey;
+      errEl.innerHTML = m.error ? `<div class="ans-error">${ico('warn')}<div><b>${esc(m.error)}</b>${m.offline ? '<p>You can keep browsing and searching. Here are the pages that best match your question:</p>' : ''}</div></div>` : '';
+      errEl.hidden = !m.error;
+    }
+    const ansEl = $('.answer', el);
+    const srcKeys = (m.sources || []).map(s => s.key).join(',');
+    const ansKey = srcKeys + '\0' + (m.content || '');
+    if (ansEl._v !== ansKey) {
+      ansEl._v = ansKey;
+      ansEl.innerHTML = m.content ? md(m.content, m) : '';
+      ansEl.hidden = !m.content;
+      if (m.content) wire(ansEl);
+    }
+    const preEl = $('.prefound', el);
+    const found = (m.sources || []).slice(0, 6);
+    const preKey = found.map(s => `${s.key}:${s.doc_id}:${s.page}:${s.t}`).join('|');
+    if (preEl._v !== preKey) {
+      preEl._v = preKey;
+      preEl.innerHTML = found.length ? `<p class="small muted">Pages found so far — you can open them while the answer is written:</p>${srcCards(found, true)}` : '';
+      preEl.hidden = !found.length;
+    }
+  }
   function updateBot(i) {
     const el = $('#m' + i); if (!el || !cur) return renderLog();
-    el.innerHTML = botHtml(cur.messages[i], i); wire(el);
+    const m = cur.messages[i];
+    const running = live[cur.id] && live[cur.id].running && i === cur.messages.length - 1;
+    if (running) { syncLive(el, m); return }
+    // Finishing a live answer: the working box leaves above .answer, so keep .answer at the same place on screen
+    // instead of letting the text jump upward while the person is reading it.
+    const oldAns = el.dataset.live === '1' ? $('.answer', el) : null;
+    const prevTop = oldAns && !oldAns.hidden ? oldAns.getBoundingClientRect().top : null;
+    delete el.dataset.live;
+    el.innerHTML = botHtml(m, i); wire(el);
+    if (prevTop !== null) {
+      const newAns = $('.answer', el);
+      if (newAns) {
+        const delta = newAns.getBoundingClientRect().top - prevTop;
+        if (Math.abs(delta) > 1) { window.scrollBy(0, delta); lastY = scrollY }
+      }
+    }
+    if (pinned) {
+      const end = docMax(), newAns = $('.answer', el), comp = $('#composer'), ch = comp ? comp.offsetHeight : 110;
+      if (newAns) {
+        const ansBottom = newAns.getBoundingClientRect().bottom + scrollY;
+        const topBar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bar-h')) || 52;
+        const cap = ansBottom - topBar - 160;
+        const want = end <= cap ? end : Math.max(scrollY, Math.min(end, ansBottom - (innerHeight - ch) + 180));
+        if (want > scrollY + 1) { window.scrollTo(0, want); lastY = scrollY }
+      } else if (end > scrollY + 1) {
+        window.scrollTo(0, end); lastY = scrollY;
+      }
+    }
+    syncJump();
   }
   function botHtml(m, i) {
-    const l = live[cur.id], running = l && l.running && i === cur.messages.length - 1;
     const steps = (m.steps || []).map(s => `<li>${stepText(s)}</li>`).join('');
-    const found = m.sources || [];
     let h = '';
-    if (running) h += `<div class="working"><b>${esc(STATES[m.state] || 'Working…')}${m.state === 'starting' && m.pct ? ` ${m.pct}%` : ''}</b>${progress(m)}${steps ? `<ul class="steps">${steps}</ul>` : ''}</div>`;
     if (m.error) h += `<div class="ans-error">${ico('warn')}<div><b>${esc(m.error)}</b>${m.offline ? '<p>You can keep browsing and searching. Here are the pages that best match your question:</p>' : ''}</div></div>`;
     if (m.content) h += `<div class="answer">${md(m.content, m)}</div>`;
-    if (running && found.length) h += `<div class="prefound"><p class="small muted">Pages found so far — you can open them while the answer is written:</p>${srcCards(found.slice(0, 6), true)}</div>`;
     if (m.fallback) h += srcCards(m.fallback, true);
-    if (!running && m.content) {
+    if (m.content) {
       const cited = m.cited || [];
       if ((m.invalid || []).length) h += `<p class="small" style="color:var(--stop)">The model referred to sources that don’t exist (${m.invalid.join(', ')}); those markers were removed.</p>`;
       h += `<div class="legend small"><span><span class="lg-c">1</span> linked to a page or video</span><span><span class="lg-u">dotted</span> the model’s own wording, not linked to a source</span></div>`;
@@ -412,10 +512,11 @@ const Chat = (() => {
     c.messages.push(m);
     c.updated = Date.now(); persist();
     const ta = $('#chatIn'); if (ta) { ta.value = ''; autosize() }
-    renderSide(); renderCtx(); renderLog(); setBusy(true); scrollEnd(true);
     const idx = c.messages.length - 1, ctl = new AbortController();
     live[c.id] = { running: true, abort: () => ctl.abort() };
-    const redraw = throttle(() => { if (cur === c) { updateBot(idx); scrollEnd() } }, 80);
+    pinned = true;
+    renderSide(); renderCtx(); renderLog(); setBusy(true); follow(true);
+    const redraw = throttle(() => { if (cur === c && live[c.id]?.running) { updateBot(idx); follow() } }, 80);
     try {
       const st = await getStatus();
       if (!st.online) throw Object.assign(new Error('offline'), { offline: true, why: st.local && localLine(st.local)[1] });
@@ -442,11 +543,13 @@ const Chat = (() => {
       else if (e.offline || /model_unavailable/.test(e.message)) { m.offline = true; m.error = e.why || 'The local assistant model isn’t running right now.'; await fallback(m, text) }
       else m.error = e.message || 'Something went wrong.';
     }
+    if (m.offline && !m.fallback) await fallback(m, text);
+    redraw.cancel();
     m.running = false; delete m.state;
     if (m.stopped && m.content) m.content += '\n\n(Stopped.)';
     live[c.id].running = false;
     c.updated = Date.now(); persist();
-    if (cur === c) { updateBot(idx); setBusy(false); scrollEnd(); const t = $('#chatIn'); if (t && matchMedia('(hover:hover)').matches) t.focus({ preventScroll: true }) }
+    if (cur === c) { updateBot(idx); setBusy(false); const t = $('#chatIn'); if (t && matchMedia('(hover:hover)').matches) t.focus({ preventScroll: true }) }
   }
   function onEvent(m, ev) {
     if (ev.type === 'state') { m.state = ev.state; m.pct = ev.pct }
@@ -457,7 +560,7 @@ const Chat = (() => {
     else if (ev.type === 'reset') m.content = '';
     else if (ev.type === 'done') { m.content = ev.answer; m.cited = ev.sources; m.consulted = ev.consulted; m.invalid = ev.invalid; m.latency = ev.latency; m.content = m.content.replace(/\[([SM]\d+)\]/g, (x, k) => (ev.invalid || []).includes(k) ? '' : x) }
     else if (ev.type === 'error') {
-      if (ev.error === 'model_unavailable') { m.offline = true; m.error = ev.text; fallback(m, (cur.messages[cur.messages.length - 2] || {}).content || '') }
+      if (ev.error === 'model_unavailable') { m.offline = true; m.error = ev.text }
       else { m.error = ev.text; if (ev.sources) m.fallback = ev.sources.slice(0, 8) }
     }
     else if (ev.type === 'stopped') m.stopped = true;
@@ -473,11 +576,52 @@ const Chat = (() => {
     b.setAttribute('aria-label', on ? 'Stop the answer' : 'Send');
     b.classList.toggle('stop', on);
   }
-  function scrollEnd(force) {
-    const near = innerHeight + scrollY > document.body.scrollHeight - 260;
-    if (force || near) requestAnimationFrame(() => scrollTo(0, document.body.scrollHeight));
+  const docMax = () => Math.max(0, document.scrollingElement.scrollHeight - innerHeight);
+  // Where "latest" sits: the bottom of the live answer (or working box before words begin) just above the composer, so pages
+  // found so far underneath neither jump the view before writing starts nor push the newest words off a short screen.
+  function tailY() {
+    if (busy() && cur) {
+      const msg = $('#m' + (cur.messages.length - 1));
+      const tip = msg && ($('.answer:not([hidden])', msg) || $('.working', msg));
+      if (tip) {
+        const comp = $('#composer'), ch = comp ? comp.offsetHeight : 110;
+        return Math.min(docMax(), Math.max(0, tip.getBoundingClientRect().bottom + scrollY - (innerHeight - ch - 24)));
+      }
+    }
+    return docMax();
   }
-  function throttle(f, ms) { let t = 0, p = null; return () => { const n = Date.now(); if (n - t > ms) { t = n; f() } else { clearTimeout(p); p = setTimeout(() => { t = Date.now(); f() }, ms) } } }
+  function syncJump() {
+    const b = $('#chatJump'); if (!b) return;
+    if (!cur || !cur.messages.length) { b.hidden = true; return }
+    const show = !pinned && (busy() ? tailY() - scrollY > 24 : docMax() - scrollY > 160);
+    b.hidden = !show;
+  }
+  function onScroll() {
+    const y = scrollY, g = tailY() - y;
+    if (pinned) {
+      if (y < lastY - 2 && g > 16) pinned = false;
+    } else if (g <= 16) {
+      pinned = true;
+    }
+    lastY = y;
+    syncJump();
+  }
+  function onWheel(e) {
+    if (e.deltaY < 0 && pinned && scrollY > 2) { pinned = false; syncJump() }
+  }
+  function follow(force) {
+    if (force) pinned = true;
+    if (!pinned) { syncJump(); return }
+    const target = tailY();
+    if (force || target > scrollY + 1) { window.scrollTo(0, target); lastY = scrollY }
+    syncJump();
+  }
+  function throttle(f, ms) {
+    let t = 0, p = null;
+    const fn = () => { const n = Date.now(); if (n - t > ms) { t = n; f() } else { clearTimeout(p); p = setTimeout(() => { p = null; t = Date.now(); f() }, ms) } };
+    fn.cancel = () => { clearTimeout(p); p = null };
+    return fn;
+  }
 
   return { page, count };
 })();

@@ -59,7 +59,7 @@ jobs:
           app.tests.test_address_search app.tests.test_topic_search app.tests.test_chat_steps app.tests.test_chat_tables app.tests.test_validate_topics
           app.tests.test_libq app.tests.test_shell_macos app.tests.test_portable app.tests.test_wizard app.tests.test_regions
           app.tests.test_mapbuild app.tests.test_ai app.tests.test_build app.tests.test_builder app.tests.test_browser
-          app.tests.test_drive
+          app.tests.test_drive app.tests.test_encyclopedias
 
   portable:
     strategy:
