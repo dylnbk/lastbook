@@ -207,16 +207,18 @@ function backButton(from, fallback = 'Back') {
   return `<a class="back" href="${esc(href)}" data-back>${ico('back')}<span>${esc(label)}</span></a>`;
 }
 // Links into readers carry where you came from; refresh it at click time (sections may have opened since render).
+// Inside encyclopedias keep the original non-wiki `from` so deep article browsing never nests ?from= recursively.
 document.addEventListener('click', e => {
   const a = e.target.closest('a[href^="#/read/"],a[href^="#/watch/"],a[href^="#/wiki/"],a[href^="#/collection"],a[href^="#/ask?about"]');
   if (!a || a.hasAttribute('data-back')) return;
   const h = a.getAttribute('href'), i = h.indexOf('from=');
-  if (i > -1) a.setAttribute('href', h.slice(0, i) + 'from=' + encodeURIComponent(here()));
+  const src = here().startsWith('#/wiki/') ? (parse().q.get('from') || '#/encyclopedias') : here();
+  if (i > -1) a.setAttribute('href', h.slice(0, i) + 'from=' + encodeURIComponent(src));
 }, true);
-// Prefer real history so scroll position and open sections come back exactly (not inside encyclopedia frames).
+// Prefer real history so scroll position and open sections come back exactly.
 document.addEventListener('click', e => {
   const a = e.target.closest('a[data-back]');
-  if (a && !location.hash.startsWith('#/wiki/') && navAt > 0 && navStack[navAt - 1] === a.getAttribute('href')) { e.preventDefault(); history.back() }
+  if (a && navAt > 0 && navStack[navAt - 1] === a.getAttribute('href')) { e.preventDefault(); history.back() }
 });
 function errorBox(e, what) {
   return `<div class="err" role="alert"><b>${esc(what || 'Something went wrong.')}</b><br>${esc(e.message || e)}
@@ -241,7 +243,7 @@ const pushHere = url => { navAt++; navEnd = navAt; navStack.length = navAt; _pus
 const scrolls = JSON.parse(sessionStorage.getItem('sg.scroll') || '{}');
 try { history.scrollRestoration = 'manual' } catch { }   // the page restores its own place (restoreScroll), once it is built
 let current = null;
-window.addEventListener('scroll', () => { if (current && !$('#wframe')) scrolls[current] = scrollY }, { passive: true });   // an article scrolls in its frame, which keeps its own place (wiki)
+window.addEventListener('scroll', () => { if (current) scrolls[current] = scrollY }, { passive: true });
 window.addEventListener('pagehide', () => sessionStorage.setItem('sg.scroll', JSON.stringify(scrolls)));
 function parse() {
   const h = here().slice(1) || '/';
@@ -255,8 +257,7 @@ async function route() {
   const cameFromSide = !!(document.activeElement && document.activeElement.closest && document.activeElement.closest('.side,.tabbar'));
   const { parts, q } = parse();
   const h = here();
-  const wf = $('#wframe'), wd = wf && wf.contentDocument;
-  if (current) { if (!wf) scrolls[current] = scrollY; else if (wd && wd.readyState === 'complete') scrolls[current] = wf.contentWindow.scrollY }   // an article's place is its frame's
+  if (current) scrolls[current] = scrollY;
   const at = history.state && history.state.lb;
   if (typeof at === 'number') { navAt = at; navEnd = Math.max(navEnd, at) }   // back, forward, or a reload
   else {
@@ -288,7 +289,7 @@ async function route() {
     else if (v === 'videos') await (parts[1] ? videoRow(parts[1], q) : videosHome());
     else if (v === 'watch') await watch(parts[1], +q.get('t') || 0, q.get('from'));
     else if (v === 'read') await reader(parts[1], +q.get('p') || 0, q.get('from'), q.get('view'));
-    else if (v === 'wiki') await wiki(parts.slice(1).join('/'), q.get('from'), y);
+    else if (v === 'wiki') await wiki(parts.slice(1).join('/'), q.get('from'), q.get('sec'));
     else if (v === 'search') await searchPage(q.get('q') || '', q.get('kind') || 'all');
     else if (v === 'library' || v === 'learn' || v === 'browse') await library();
     else if (v === 'prepare') await prepareHub();
@@ -304,7 +305,8 @@ async function route() {
   $('#topQ').value = '';
   const big = $('main h1'); if (big) h1seen.observe(big);
   if (v === 'ask') { bandState(); return }  // the chat manages its own scroll position
-  if (y != null && v !== 'wiki') restoreScroll(h, y); else if (v !== 'wiki') requestAnimationFrame(() => { if (!$('.sit.open', main)) scrollTo(0, 0) });
+  const secTarget = v === 'wiki' && q.get('sec');
+  if (y != null) restoreScroll(h, y); else if (!secTarget) requestAnimationFrame(() => { if (!$('.sit.open', main)) scrollTo(0, 0) });
   if (y == null) startHere(cameFromSide);
   bandState(); alignTitle();
 }
@@ -343,6 +345,7 @@ function startHere(fromSide) {
   t.focus({ preventScroll: true });
 }
 window.addEventListener('hashchange', route);
+window.addEventListener('popstate', () => { if (here() !== current) route(); else barState() });
 let searchLive = null;   // on the search page, where the pane's field is the page's own (Windows), typing there updates the results
 $('#topSearch').addEventListener('submit', e => { e.preventDefault(); if (searchLive) { searchLive($('#topQ').value.trim(), true); $('#topQ').blur(); return } location.hash = '#/search?q=' + encodeURIComponent($('#topQ').value.trim()) });
 $('#topQ').addEventListener('input', () => { if (searchLive) searchLive($('#topQ').value.trim(), false, true) });
@@ -752,241 +755,320 @@ async function reader(id, page, from, view) {
 
 /* --------------------------------------------------------------- wiki -- */
 const ZIMNAMES = { mdwiki: 'Medical encyclopedia (MDWiki)', wikipedia: 'Wikipedia (text only)', wikibooks: 'Wikibooks — how-to textbooks', appropedia: 'Appropedia — appropriate technology' };
+const ZIMSHORT = { mdwiki: 'MDWiki', wikipedia: 'Wikipedia', wikibooks: 'Wikibooks', appropedia: 'Appropedia' };
 const zimLabel = name => { for (const k in ZIMNAMES) if (name.startsWith(k)) return ZIMNAMES[k]; return name };
-async function wiki(path, from, y) {
-  const [zim, ...rest] = path.split('/');
-  const art = rest.join('/');
-  const title = decodeURIComponent(art.split('/').pop() || '').replace(/_/g, ' ') || zimLabel(zim);
-  setTitle(title, '', zimLabel(zim));
-  const src = '/zim/' + encodeURIComponent(zim) + '/' + art.split('/').map(encodeURIComponent).join('/');
-  const selfHref = '#/wiki/' + path;
-  const mainPage = zimMain(zim);
-  main.innerHTML = `<div class="rtop">${backButton(from || '#/encyclopedias')}<span id="wsave" class="dock">${saveButton({ key: 'w:' + path, title, href: selfHref, sub: zimLabel(zim) })}</span></div>
-    <h1 class="rtitle" id="wtitle">${esc(title)}</h1>
-    <div class="whead"><div class="rsrc"><span class="zn">${esc(zimLabel(zim))} · </span>Community-written; check safety-critical steps against a manual${IN_WINDOW ? '' : ` · <a id="wopen" href="${src}" target="_blank" rel="noopener">open on its own</a>`}</div>
-      <form class="top-search zfind" role="search" id="zfind"><label class="sr" for="zfq">Find an article in ${esc(zimLabel(zim))}</label><input id="zfq" type="search" autocomplete="off" placeholder="Find an article" enterkeyhint="search" role="combobox" aria-expanded="false" aria-controls="zpop" aria-autocomplete="list"><button aria-hidden="true" tabindex="-1">${ico('search')}</button><div class="zpop" id="zpop" role="listbox" aria-label="Articles" hidden></div></form></div>
-    <iframe class="frame" id="wframe" title="${esc(title)}" src="${src}"></iframe>`;
-  const f = $('#wframe');
-  zimFinder(zim, from);
-  // The toolbar names the encyclopedia, and the article once the article's own title has scrolled up out of the frame, as a large title does
-  const barName = () => { const n = f.lbName, b = $('#tbTitle'), t = n && f.contentWindow.scrollY > n.at - 4 ? n.nt : zimLabel(zim); if (b.textContent !== t) b.textContent = b.title = t };
-  // One scroller: the frame fills the rest of the window, so the page around it never scrolls as well. It runs from where the page begins
-  // (right of a sidebar that stays) to the window's own right edge: the article's scrollbar is then where a window's is, not down the middle
-  // of a wide window, and a scroll with the pointer beside the text moves the article. The article keeps to the page's column: it is told
-  // how far in that begins and ends (--lb-gutter-l and -r, read by the look in engine/saved_pages.py).
-  let gut = '';
-  const tell = () => {
-    try {
-      const de = f.contentDocument && f.contentDocument.documentElement;
-      if (!de || de.lbGut === gut) return;
-      const [l, r] = gut.split(' '); de.style.setProperty('--lb-gutter-l', l); de.style.setProperty('--lb-gutter-r', r); de.lbGut = gut;
-    } catch { }
-  };
-  const fit = () => {
-    if (!f.isConnected) return;
-    const m = main.getBoundingClientRect(), ms = getComputedStyle(main), left = m.left + parseFloat(ms.paddingLeft), right = m.right - parseFloat(ms.paddingRight);
-    const l = Math.max(0, left - (parseFloat(getComputedStyle(document.body).paddingLeft) || 0)), r = Math.max(0, html.clientWidth - right);   // not rounded: half a point over the window's edge and the whole page scrolls sideways
-    f.style.marginLeft = -l + 'px'; f.style.width = (right - left + l + r) + 'px';
-    gut = l + 'px ' + r + 'px'; tell();
-    f.style.height = Math.max(160, innerHeight - (f.getBoundingClientRect().top + scrollY) - parseFloat(getComputedStyle(document.body).paddingBottom || 0)) + 'px';
-  };
-  fit(); window.onresize = fit;
-  // The sidebar shown or hidden moves the page with no change to the window: the page's own width says so. The dark look and the light
-  // one mark different boxes in an article (tidyArticle): marked again when the system changes between them.
-  const sized = new ResizeObserver(fit); sized.observe(document.body);
-  const dark = matchMedia('(prefers-color-scheme:dark)'), relook = () => { if (f.lbTidy && f.lbTidy.paper) try { f.lbTidy.paper() } catch { } };
-  dark.addEventListener('change', relook);
-  leaving = () => { sized.disconnect(); dark.removeEventListener('change', relook) };
-  // The frame's scrolling is read from here, every frame while it moves and ten times a second when it rests. The Mac app runs no script in
-  // an article, and then no listener on it is ever called, its scroll events included. Once the text goes under the frame's top edge the
-  // platform's separator shows there; the toolbar names the article; the reading place is kept for Back; a wide table fades at its edges.
-  let lastY = -1, moved = 0, lastDoc = null, docAt = 0;
-  const watch = () => {
-    if (!f.isConnected) return;
-    const fw = f.contentWindow, t = f.lbTidy, now = performance.now();
-    let doc = null; try { doc = fw && fw.document } catch { }
-    if (doc !== lastDoc) { lastDoc = doc; docAt = now }
-    tell();   // a page that has just begun to arrive (a link followed inside the frame) learns its column before it is first drawn
-    if (doc && doc.readyState === 'complete') {
-      const y = fw.scrollY;
-      if (y !== lastY) { lastY = y; moved = now; f.classList.toggle('scrolled', y > 2); scrolls[current] = y; barName() }
-      if (t) for (const b of t.boxes) if (b.lbX !== b.scrollLeft) { b.lbX = b.scrollLeft; moved = now; t.edge(b) }
-    } else if (now - docAt < 10000) moved = now;   // on its way in: looked at every frame, for ten seconds at most
-    if (now - moved < 500) requestAnimationFrame(watch); else setTimeout(watch, 100);
-  };
-  watch();
-  let shown = null;
-  f.addEventListener('load', async () => {
-    try {
-      const fd = f.contentDocument;
-      lookOf(fd);
-      if (!fd.getElementById('lb-article') && !fd.getElementById('lb-host')) {   // an older server adds no look of its own: the window's colour shows through, as engine/saved_pages.py does it
-        const st = fd.createElement('style'); st.id = 'lb-host';
-        st.textContent = 'html{--background-color-base:transparent!important}html,body,.mw-page-container,.mw-page-container-inner{background:transparent!important}.hatnote,.dablink,.rellink{--background-color-interactive-subtle:transparent!important;background:none!important}';
-        (fd.head || fd.documentElement).appendChild(st);
-      }
-      f.lbTidy = null; try { f.lbTidy = tidyArticle(fd) } catch { }   // the article still reads as it came if this fails
-      const fw = f.contentWindow;
-      f.lbName = null;
-      if (y && shown === null) restoreScroll(current, y, fw);   // Back to this article: its place, once (a link followed inside the frame starts at its top)
-      const loc = f.contentWindow.location.pathname, t = fd.title || '';
-      const m = /^\/zim\/([^/]+)\/(.*)$/.exec(loc); if (!m) return;
-      const p = decodeURIComponent(m[1]) + '/' + m[2].split('/').map(decodeURIComponent).join('/');
-      const own = fd.querySelector('#firstHeading, h1'), raw = (own && own.textContent.trim()) || t;
-      if (!m[2] && !raw) return;   // the bare address, on its way to the front page
-      const front = decodeURIComponent(loc) === await mainPage;   // the front page is named by its file, such as App/IntroPage: the encyclopedia's name says it instead
-      if (f.contentDocument !== fd) return;
-      if (front && own) own.style.setProperty('display', 'none', 'important');   // an older server's page still shows its title (a newer one leaves it out as it serves the page: FRONT_LOOK); the skin sets its own display, which the hidden attribute does not beat
-      main.classList.toggle('own-title', front);   // then the app's heading names it
-      const nt = front ? zimLabel(zim) : raw || p.split('/').pop().replace(/_/g, ' '), sub = front ? 'Encyclopedia' : zimLabel(zim);
-      $('#wtitle').textContent = nt; if ($('#wopen')) $('#wopen').href = loc; setTitle(nt, '', zimLabel(zim));
-      f.lbName = !front && own ? { nt, at: own.getBoundingClientRect().bottom + fw.scrollY } : null; barName();
-      $('#wsave').innerHTML = saveButton({ key: 'w:' + p, title: nt, href: '#/wiki/' + p, sub });
-      fit();
-      if (p !== shown) { shown = p; history.replaceState(null, '', '#/wiki/' + p + (from ? '?from=' + encodeURIComponent(from) : '')); remember({ key: 'w:' + p, title: nt, href: '#/wiki/' + p, sub }) }
-    } catch { }
-  });
-}
-// The address an encyclopedia's bare address leads to (a redirect from the server, a refresh page in the Mac app), asked once
+const zimShort = name => { for (const k in ZIMSHORT) if (name.startsWith(k)) return ZIMSHORT[k]; return name };
 const ZMAIN = {};
-const zimMain = zim => ZMAIN[zim] || (ZMAIN[zim] = fetch('/zim/' + encodeURIComponent(zim) + '/').then(async r => {
-  let u = r.redirected ? r.url : '';
-  if (!u) { const m = /http-equiv=["']?refresh["']?[^>]*url=([^"'>]+)/i.exec(await r.text()); if (m) u = new URL(m[1].replace(/&amp;/g, '&').trim(), r.url).href }
-  return u ? decodeURIComponent(new URL(u).pathname) : '';
+// Follows server 302 redirects and Mac bridge meta-refresh pages so every encyclopedia link resolves cleanly in one place.
+async function fetchWiki(url) {
+  let cur = url;
+  for (let hop = 0; hop < 4; hop++) {
+    const r = await fetch(cur);
+    const finalUrl = r.redirected ? r.url : new URL(cur, location.origin).href;
+    const html = await r.text();
+    const m = html.length < 4096 && /http-equiv=["']?refresh["']?[^>]*url=([^"'>]+)/i.exec(html);
+    if (m) { cur = new URL(m[1].replace(/&amp;/g, '&').trim(), finalUrl).href; continue }
+    return { ok: r.ok, status: r.status, html, url: finalUrl };
+  }
+  return { ok: false, status: 508, html: '', url: cur };
+}
+const zimMain = zim => ZMAIN[zim] || (ZMAIN[zim] = fetchWiki('/zim/' + encodeURIComponent(zim) + '/').then(r => {
+  try { return decodeURIComponent(new URL(r.url).pathname) } catch { return '' }
 }).catch(() => ''));
-// A table wider than the column scrolls sideways inside its own box (.lb-wide, styled by engine/saved_pages.py), so the article never does.
-// The box goes around the table, which keeps its table layout: a table made a scrolling block itself turns its width into a fixed one.
-// The box fades at an edge with more to scroll to. A list in a table cell is indented when its bullets would fall outside the cell's edge.
-// Only with the server's article look, which carries the box's style; an older server's page stays as it came.
-function tidyArticle(fd) {
-  const fw = fd.defaultView, root = fd.querySelector('.mw-parser-output') || fd.body;
-  if (!root || !fd.getElementById('lb-article') || fd.documentElement.dataset.lbTidy) return;
-  fd.documentElement.dataset.lbTidy = '-';   // first, so the tables are measured as they will show (the look then undoes the skin's narrow-page blocks)
-  const scrolls = e => { for (let a = e.parentElement; a && a !== root; a = a.parentElement) if (fw.getComputedStyle(a).overflowX !== 'visible') return true; return false };
-  const boxes = [];
-  // A box beside a float would shrink to the room left there (it scrolls, so nothing holds it open), where the table itself would go below
-  // the float: the box is held at least as wide as the table can be made, up to the column. A float wider than the column would hang out on
-  // the left, where a box cannot scroll to: in its box it is not floated.
-  const wrap = (t, cs) => {
-    const box = fd.createElement('div'); box.className = 'lb-wide';
-    box.style.margin = `${cs.marginTop} 0 ${cs.marginBottom}`;   // the space above and below, which inside the box would no longer meet its neighbours'
-    if (cs.clear !== 'none') box.style.clear = cs.clear;
-    t.before(box); box.append(t);
-    t.style.setProperty('margin-top', '0', 'important'); t.style.setProperty('margin-bottom', '0', 'important');
-    if (cs.float !== 'none') { t.style.setProperty('float', 'none', 'important'); t.style.setProperty('margin-left', '0', 'important'); t.style.setProperty('margin-right', '0', 'important') }
-    box.style.width = 'min-content'; const least = box.offsetWidth; box.style.width = '';
-    box.style.minWidth = `min(100%, ${least}px)`;
-    boxes.push(box); return box;
-  };
-  for (const t of root.querySelectorAll('table')) {
-    if (t.parentElement.closest('table,.lb-wide') || scrolls(t)) continue;   // inside another table, or a box that scrolls already (a navbox)
-    const cs = fw.getComputedStyle(t);
-    if (cs.position === 'absolute' || cs.position === 'fixed' || (cs.float !== 'none' && t.offsetWidth <= root.clientWidth)) continue;   // a floated box that fits (an infobox) stays beside the text
-    wrap(t, cs);
-  }
-  // Anything else still wider than the column (a bar chart, a box of fixed width, a group set inline) gets a box too, now and after a resize.
-  const de = fd.documentElement;
-  // A box set to the column's whole width with padding or a border of its own is wider than the column by just that much (the front
-  // page of Wikibooks, by ten points: the whole page then sat in a box that scrolled sideways, faded at its right edge). Counting the
-  // padding inside the width mends it, and nothing needs to scroll.
-  const mend = (e, out) => {
-    const cs = fw.getComputedStyle(e);
-    if (cs.boxSizing !== 'content-box' || cs.display.startsWith('inline') || cs.display.startsWith('table')) return false;
-    const extra = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth);
-    if (!extra || e.getBoundingClientRect().width - extra > root.clientWidth + 1) return false;
-    e.style.setProperty('box-sizing', 'border-box');
-    if (!out(e)) return true;
-    e.style.removeProperty('box-sizing'); return false;
-  };
-  const rest = (again = 0) => {
-    // Against the column, not the window: the article has room at each side now (its gutters), and a box that ran into that room
-    // would otherwise go unnoticed until it was wider than the frame.
-    if (de.scrollWidth <= de.clientWidth + 1 && root.scrollWidth <= root.clientWidth + 1) return;
-    const cw = root.getBoundingClientRect(), out = e => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.right > cw.right + 1 || r.left < cw.left - 1) };
-    const found = [];
-    for (const e of root.querySelectorAll('*')) {
-      if (!out(e) || e.closest('.lb-wide') || found.some(f => f.contains(e))) continue;
-      const p = e.parentElement; if (p !== root && out(p) && !scrolls(e)) continue;   // its parent is the one to box
-      if (scrolls(e) || /^(TD|TH|TR|TBODY|THEAD|CAPTION|LI|SPAN|A|B|I|SUP|SUB)$/.test(e.tagName)) continue;
-      const cs = fw.getComputedStyle(e); if (cs.position === 'absolute' || cs.position === 'fixed') continue;
-      found.push(e);
+const roman = n => { let s = ''; for (const [v, r] of [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']]) for (; n >= v; n -= v) s += r; return s };
+
+// Sanitizes and modernizes a fetched encyclopedia document before inserting it directly into #main (no iframe: no macOS
+// WebKit iframe white-bar glitches, native single-page scroll, and 100% synced Back/Forward history).
+// Runs on an inert DOMParser document after server-side saved_pages.article() sanitization.
+const WIKI_DROP = 'script,noscript,iframe,frame,frameset,object,embed,applet,base,meta,link,form,input,button,select,textarea,style,template,#contentSub,#contentSub2,#siteSub,.subpages,.mw-jump-link,#jump-to-nav,.mw-editsection,.mw-editsection-like,.navbar,.sidebar-navbar,.maps-map,.mw-empty-elt,.printfooter,.catlinks,.noprint';
+const WIKI_SAFE_STYLE = new Set(['text-align', 'vertical-align', 'white-space', 'font-weight', 'font-style', 'text-transform']);
+function cleanWikiDoc(htmlText, finalUrl, zim, front, from) {
+  const doc = new DOMParser().parseFromString(htmlText, 'text/html');
+  const own = doc.querySelector('#firstHeading, h1');
+  const rawTitle = (own && own.textContent.trim()) || doc.title || '';
+  const footer = doc.querySelector('.zim-footer');
+  const srcRoot = doc.querySelector('.mw-parser-output') || doc.querySelector('#mw-content-text') || doc.querySelector('#bodyContent') || doc.body;
+  const wrap = document.createElement('div');
+  if (srcRoot) wrap.append(...[...srcRoot.childNodes].map(n => document.importNode(n, true)));
+  if (footer && (!srcRoot || !srcRoot.contains(footer))) wrap.append(document.importNode(footer, true));
+
+  // 1. Strip active/unsafe elements and offline-meaningless MediaWiki chrome
+  for (const bad of wrap.querySelectorAll(WIKI_DROP)) bad.remove();
+  for (const svg of wrap.querySelectorAll('svg')) {
+    if (svg.querySelector('script,foreignObject')) { svg.remove(); continue }
+    for (const el of [svg, ...svg.querySelectorAll('*')]) {
+      for (const a of [...el.attributes]) {
+        const k = a.name.toLowerCase();
+        if (k.startsWith('on') || ((k === 'href' || k === 'xlink:href') && !a.value.trim().startsWith('#'))) el.removeAttribute(a.name);
+      }
     }
-    let mended = 0;
-    found.forEach(e => { if (mend(e, out)) { mended++; return } const b = wrap(e, fw.getComputedStyle(e)); edge(b); ro.observe(b) });
-    if (mended && again < 3) rest(again + 1);   // what was inside a mended box and still too wide was passed over as its parent's to deal with
-  };
-  for (const li of root.querySelectorAll('table li')) {
-    const s = fw.getComputedStyle(li), list = li.parentElement;
-    if (s.display !== 'list-item' || s.listStyleType === 'none' || s.listStylePosition !== 'outside' || list.dataset.lbIn) continue;
-    const r = li.getBoundingClientRect(), cell = li.closest('td,th'), c = cell ? cell.getBoundingClientRect() : r, m = parseFloat(s.fontSize) * 1.4;
-    const rtl = s.direction === 'rtl', room = rtl ? c.right - r.right : r.left - c.left;
-    if (room < m) { list.dataset.lbIn = 1; list.style.setProperty(rtl ? 'margin-right' : 'margin-left', `calc(${fw.getComputedStyle(list)[rtl ? 'marginRight' : 'marginLeft']} + ${Math.ceil(m - room)}px)`) }
   }
-  const edge = b => {
-    const more = b.scrollWidth - b.clientWidth, s = Math.abs(b.scrollLeft), rtl = fw.getComputedStyle(b).direction === 'rtl';
-    b.classList.toggle(rtl ? 'lb-l' : 'lb-r', more > 1 && s < more - 1); b.classList.toggle(rtl ? 'lb-r' : 'lb-l', more > 1 && s > 1);
-  };
-  const ro = new fw.ResizeObserver(es => es.forEach(e => edge(e.target.closest('.lb-wide'))));
-  boxes.forEach(b => { edge(b); ro.observe(b); ro.observe(b.firstElementChild) });   // as a box scrolls, wiki() calls edge (it reads the scroll, see there)
-  // What is left of the web page's machinery, which reads as a broken page offline: editing links where the link itself was taken out
-  // ('(edit it)', '[edit on Wikidata]'), a template's styles error, a chart's source where the chart would be, an empty paragraph
-  // holding only a line break (a gap under the title), and a note's mark written out as its counter ('[lower-alpha 1]' for '[a]').
-  const tw = fd.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: n => /edit|<graph|content model|-alpha|-roman/i.test(n.data) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP });
+
+  // 2. Remove duplicate author H1 matching the article title (e.g. Wikibooks pages with a custom H1 banner)
+  const norm = s => s.replace(/\s+/g, ' ').trim().toLowerCase();
+  if (!front && rawTitle) {
+    const firstH1 = wrap.querySelector('h1');
+    if (firstH1 && norm(firstH1.textContent) === norm(rawTitle)) {
+      const box = firstH1.closest('.mw-heading1') || firstH1;
+      box.remove();
+    }
+  }
+
+  // 3. Rewrite links, images, media and sanitize attributes/inline styles
+  const base = new URL(finalUrl, location.origin);
+  const fromParam = from ? '&from=' + encodeURIComponent(from) : '';
+  const all = [...wrap.querySelectorAll('*')];
+  for (const el of all) {
+    if (!wrap.contains(el)) continue;
+    const tag = el.tagName;
+    // Drop edit pencils and orphaned tiny external-link icons inside <sup> left behind when external links were stripped
+    if (tag === 'IMG') {
+      const rawSrc = el.getAttribute('src') || '';
+      if (/OOjs_UI_icon_edit|Red_Pencil_Icon\.png|Blue_pencil\.svg\.png/i.test(rawSrc)) { el.remove(); continue }
+      const wAttr = +(el.getAttribute('width') || 0), hAttr = +(el.getAttribute('height') || 0);
+      if (el.closest('sup') && !el.closest('a[href]') && ((wAttr && wAttr <= 16) || (hAttr && hAttr <= 16))) {
+        const sup = el.closest('sup');
+        el.remove();
+        if (sup && !sup.textContent.trim() && !sup.querySelector('img,a')) sup.remove();
+        continue;
+      }
+      try {
+        const u = new URL(rawSrc, base);
+        if (u.protocol === 'data:' && /^data:image\//i.test(rawSrc)) el.setAttribute('src', rawSrc);
+        else if (u.origin === location.origin && u.pathname.startsWith('/zim/')) el.setAttribute('src', u.pathname + u.search);
+        else { el.remove(); continue }
+      } catch { el.remove(); continue }
+      el.removeAttribute('srcset');
+      el.setAttribute('loading', 'lazy');
+      if (wAttr > 500) { el.removeAttribute('width'); el.removeAttribute('height') }
+    } else if (tag === 'SOURCE' || tag === 'VIDEO' || tag === 'AUDIO') {
+      const rawSrc = el.getAttribute('src') || '';
+      if (rawSrc) {
+        try {
+          const u = new URL(rawSrc, base);
+          if (u.origin === location.origin && u.pathname.startsWith('/zim/')) el.setAttribute('src', u.pathname + u.search);
+          else el.removeAttribute('src');
+        } catch { el.removeAttribute('src') }
+      }
+      el.removeAttribute('srcset');
+    } else if (tag === 'A') {
+      const rawHref = (el.getAttribute('href') || '').trim();
+      if (!rawHref) {
+        // Plain anchor target without href
+      } else if (rawHref.startsWith('#')) {
+        const id = decodeURIComponent(rawHref.slice(1));
+        el.setAttribute('href', location.hash || '#/encyclopedias');
+        el.setAttribute('data-wiki-anchor', id);
+        el.classList.add('wiki-anchor');
+      } else {
+        let kept = false;
+        try {
+          const u = new URL(rawHref, base);
+          if (u.origin === location.origin && u.pathname.startsWith('/zim/')) {
+            const p = u.pathname.slice(5).split('/').map(s => { try { return decodeURIComponent(s) } catch { return s } }).join('/');
+            const enc = p.split('/').map(encodeURIComponent).join('/');
+            const sec = u.hash ? '?sec=' + encodeURIComponent(decodeURIComponent(u.hash.slice(1))) + fromParam : (from ? '?from=' + encodeURIComponent(from) : '');
+            el.setAttribute('href', '#/wiki/' + enc + sec);
+            kept = true;
+          }
+        } catch { }
+        if (!kept) {
+          const frag = document.createDocumentFragment();
+          while (el.firstChild) frag.append(el.firstChild);
+          el.replaceWith(frag);
+          continue;
+        }
+      }
+      el.removeAttribute('target');
+      el.removeAttribute('rel');
+    }
+
+    // Strip all event handlers and dated HTML4 presentation attributes
+    for (const a of [...el.attributes]) {
+      const k = a.name.toLowerCase();
+      if (k.startsWith('on') || k === 'srcdoc' || k === 'formaction' || k === 'action' || k === 'bgcolor' || k === 'border' || k === 'cellpadding' || k === 'cellspacing' || k === 'color' || k === 'face') {
+        el.removeAttribute(a.name);
+      }
+    }
+
+    // Normalize inline style: keep only safe text alignment / emphasis, plus tiny empty color swatches
+    const st = el.getAttribute('style');
+    if (st) {
+      const emptySwatch = !el.textContent.replace(/\u00a0/g, '').trim() && !el.querySelector('img,table,div,p');
+      const kept = [];
+      for (const part of st.split(';')) {
+        const idx = part.indexOf(':'); if (idx < 0) continue;
+        const prop = part.slice(0, idx).trim().toLowerCase(), val = part.slice(idx + 1).trim();
+        if (!val || /url\s*\(|expression\s*\(/i.test(val)) continue;
+        if (WIKI_SAFE_STYLE.has(prop)) kept.push(`${prop}:${val}`);
+        else if (emptySwatch && (prop === 'background-color' || prop === 'background' || prop === 'width' || prop === 'height' || prop === 'display')) kept.push(`${prop}:${val}`);
+      }
+      if (kept.length) el.setAttribute('style', kept.join(';')); else el.removeAttribute('style');
+    }
+  }
+
+  // 4. Clean out leftover online-wiki editing text, <graph> text, empty paragraphs, and rewrite note counters
+  const tw = document.createTreeWalker(wrap, NodeFilter.SHOW_TEXT, { acceptNode: n => /edit|<graph|content model|-alpha|-roman/i.test(n.data) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP });
   const gone = [], ab = n => { let s = ''; for (n++; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(97 + (n - 1) % 26) + s; return s };
   for (let n; (n = tw.nextNode());) {
-    const e = n.parentElement; if (!e || e === root) continue;
+    const e = n.parentElement; if (!e || e === wrap) continue;
     const t = e.textContent.trim();
     if (/^[[(]\s*edit(\s+it|\s+on\s+wikidata)?\s*[\])]$/i.test(t) || (e.matches('.error') && /must have content model/.test(t))) gone.push(e);
     else if (/^<graph>[\s\S]*<\/graph>$/.test(t)) gone.push(e);
     else if (/<graph>[\s\S]*?<\/graph>/.test(n.data)) n.data = n.data.replace(/<graph>[\s\S]*?<\/graph>/g, '');
     else if (e.closest('sup.reference')) { const m = /^(lower|upper)-(alpha|roman) (\d+)$/.exec(n.data.trim()); if (m) { const k = +m[3], s = m[2] === 'alpha' ? ab(k - 1) : roman(k); n.data = m[1] === 'upper' ? s.toUpperCase() : s } }
   }
-  for (const p of root.querySelectorAll('p')) if (!p.textContent.trim() && !p.querySelector('img,svg,video,audio,iframe,input,math,object')) gone.push(p);
-  gone.forEach(e => e.style.setProperty('display', 'none', 'important'));
-  rest(); let rt = 0; new fw.ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(rest, 200) }).observe(root);
-  // In the dark look, what an article painted white or near-white on the element itself: marked, and the look gives it a quiet panel and
-  // the page's ink (engine/saved_pages.py: .lb-paper, .lb-ink). The wiki's own dark styles reach what is styled by class; these they
-  // leave bright, with dark text. Not marked: colour that means something (anything not near-white), a small empty box (a legend's
-  // swatch), a picture or the ground behind one (a diagram drawn in black needs its white). Marked afresh when the system changes
-  // between light and dark: in the light look nothing is, and the page is as the wiki made it.
-  const rgb = c => { const m = /rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?\)/.exec(c); return m && (m[4] === undefined || +m[4] >= 0.5) ? [+m[1], +m[2], +m[3]] : null };
-  const nearWhite = c => { const v = rgb(c); if (!v) return false; const lo = Math.min(...v); return lo >= 228 && Math.max(...v) - lo <= 28 };
-  const paper = () => {
-    for (const e of root.querySelectorAll('.lb-paper,.lb-ink')) e.classList.remove('lb-paper', 'lb-ink');
-    if (!fw.matchMedia('(prefers-color-scheme:dark)').matches) return 0;
-    const marked = [];
-    for (const e of root.querySelectorAll('*')) {
-      if (/^(IMG|SVG|CANVAS|VIDEO|OBJECT|INPUT|BUTTON|SELECT|TEXTAREA|MATH)$/i.test(e.tagName)) continue;
-      const cs = fw.getComputedStyle(e);
-      if (cs.backgroundColor === 'rgba(0, 0, 0, 0)' || cs.backgroundImage !== 'none' || !nearWhite(cs.backgroundColor)) continue;
-      if (e.querySelector('img,svg,canvas,video,object,math')) continue;
-      const r = e.getBoundingClientRect();
-      if (r.width <= 48 && r.height <= 48 && !e.textContent.trim()) continue;
-      marked.push(e);
+  for (const p of wrap.querySelectorAll('p')) if (!p.textContent.trim() && !p.querySelector('img,svg,video,audio,math')) gone.push(p);
+  // In text-only encyclopedias (Wikipedia nopic), strip empty image/map placeholder cells and empty figures
+  for (const f of wrap.querySelectorAll('figure,.thumb')) if (!f.querySelector('img,svg,video,audio,canvas,math')) gone.push(f);
+  for (const tr of wrap.querySelectorAll('.infobox tr')) {
+    if (tr.querySelector('.infobox-image,.ib-settlement-cols-row,.locmap,.switcher-container') && !tr.querySelector('img,svg') && tr.textContent.trim().length < 220) gone.push(tr);
+  }
+  gone.forEach(e => e.remove());
+
+  // 5. Turn raw "< Departments" subpage breadcrumb paragraphs into clean pill navigation buttons
+  const firstEl = wrap.firstElementChild;
+  if (firstEl && firstEl.tagName === 'P' && /^<\s*/.test(firstEl.textContent.trim())) {
+    const links = [...firstEl.querySelectorAll('a[href]')];
+    if (links.length && links.length <= 4) {
+      const nav = document.createElement('nav');
+      nav.className = 'wiki-crumbs';
+      nav.setAttribute('aria-label', 'Section');
+      for (const a of links) {
+        const pill = document.createElement('a');
+        pill.className = 'wiki-pill-back';
+        pill.href = a.getAttribute('href');
+        pill.innerHTML = `${ico('back')}<span>${esc(a.textContent.trim())}</span>`;
+        nav.append(pill);
+      }
+      firstEl.replaceWith(nav);
     }
-    for (const e of marked) e.classList.add('lb-paper');
-    // Text inside one that was set dark for the white it stood on, and stands on nothing of its own
-    for (const box of marked) for (const e of box.querySelectorAll('*')) {
-      if (e.classList.contains('lb-paper') || e.tagName === 'A' || e.closest('a')) continue;
-      const cs = fw.getComputedStyle(e), v = rgb(cs.color);
-      if (!v || Math.max(...v) > 110) continue;
-      let ground = e; while (ground !== box && fw.getComputedStyle(ground).backgroundColor === 'rgba(0, 0, 0, 0)') ground = ground.parentElement;
-      if (ground === box || ground.classList.contains('lb-paper')) e.classList.add('lb-ink');
+  }
+
+  // 6. Upgrade Wikibooks top portal links (#mf-help) & Wikipedia front-page category link lists into clean pill grids
+  const mfHelp = wrap.querySelector('#mf-help');
+  if (mfHelp) {
+    const links = [...mfHelp.querySelectorAll('a[href]')];
+    if (links.length) {
+      const bar = document.createElement('div');
+      bar.className = 'wiki-pills';
+      for (const a of links) { a.className = 'chip'; bar.append(a) }
+      mfHelp.replaceWith(bar);
     }
-    return marked.length;
-  };
-  paper();
-  fd.documentElement.dataset.lbTidy = boxes.length;
-  return { boxes, edge, paper };   // boxes: also those rest() adds later
+  }
+  if (front) {
+    // Wikibooks department lists -> pill grid; Wikipedia category dot-separated link paragraphs -> pill grid
+    for (const p of wrap.querySelectorAll('p')) {
+      const links = [...p.querySelectorAll(':scope > a[href]')];
+      if (links.length >= 4 && (p.textContent.match(/[·•]/g) || []).length >= 3) {
+        const bar = document.createElement('div');
+        bar.className = 'wiki-pills';
+        for (const a of links) { a.className = 'chip'; bar.append(a) }
+        p.replaceWith(bar);
+      }
+    }
+    for (const ul of wrap.querySelectorAll('.mp-welcome-header-list ul')) {
+      ul.classList.add('wiki-pill-list');
+      for (const a of ul.querySelectorAll('a[href]')) a.classList.add('chip');
+    }
+  }
+  // Mark portal/department layout tables (2-column link-list tables like Department:Humanities) so they style as clean cards
+  for (const t of wrap.querySelectorAll('table')) {
+    if (t.classList.contains('infobox') || t.classList.contains('wikitable') || t.classList.contains('navbox')) continue;
+    const links = t.querySelectorAll('ul li a[href]');
+    if (links.length >= 4 && !t.querySelector('th')) t.classList.add('wiki-portal-table');
+  }
+
+  return { node: wrap, title: rawTitle };
 }
-const roman = n => { let s = ''; for (const [v, r] of [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']]) for (; n >= v; n -= v) s += r; return s };
-// The article's stylesheet (engine/saved_pages.py) reads these: the window's text colours and its accent, which only this page knows
-// (the system accent in the apps, Lastbook green in a browser).
-function lookOf(fd) {
-  const cs = getComputedStyle(html), r = fd.documentElement.style;
-  const probe = document.createElement('i'); probe.style.color = 'var(--accent)'; probe.hidden = true; document.body.append(probe);
-  r.setProperty('--lb-link', getComputedStyle(probe).color); probe.remove();
-  for (const [k, v] of [['--lb-ink', '--ink'], ['--lb-ink2', '--ink2'], ['--lb-line', '--line2'], ['--lb-font', '--font'], ['--lb-display', '--display']]) { const x = cs.getPropertyValue(v).trim(); if (x) r.setProperty(k, x) }
+
+let wikiSeq = 0;
+async function wiki(path, from, sec) {
+  const seq = ++wikiSeq;
+  const [zim, ...rest] = path.split('/');
+  const art = rest.join('/');
+  const fallbackTitle = decodeURIComponent(art.split('/').pop() || '').replace(/_/g, ' ') || zimLabel(zim);
+  setTitle(fallbackTitle, '', zimLabel(zim));
+  const src = '/zim/' + encodeURIComponent(zim) + '/' + art.split('/').map(encodeURIComponent).join('/');
+  const selfHref = '#/wiki/' + path;
+  const homeHref = '#/wiki/' + encodeURIComponent(zim) + '/?from=' + encodeURIComponent(from || '#/encyclopedias');
+  main.innerHTML = `<div class="rtop">${backButton(from || '#/encyclopedias')}<span id="wsave" class="dock">${saveButton({ key: 'w:' + path, title: fallbackTitle, href: selfHref, sub: zimLabel(zim) })}</span></div>
+    <div class="whead">
+      <div class="wnav">
+        <a class="btn plain wnav-btn" href="#/encyclopedias">${ico('wiki')}<span>All encyclopedias</span></a>
+        <a class="btn plain wnav-btn" id="whome" href="${esc(homeHref)}" hidden>${ico('book')}<span>${esc(zimShort(zim))} home</span></a>
+        ${IN_WINDOW ? '' : `<a class="btn plain wnav-btn" id="wopen" href="${esc(src)}" target="_blank" rel="noopener">${ico('ext')}<span>Open standalone</span></a>`}
+      </div>
+      <form class="top-search zfind" role="search" id="zfind"><label class="sr" for="zfq">Find an article in ${esc(zimLabel(zim))}</label><input id="zfq" type="search" autocomplete="off" placeholder="Find in ${esc(zimShort(zim))}…" enterkeyhint="search" role="combobox" aria-expanded="false" aria-controls="zpop" aria-autocomplete="list"><button aria-hidden="true" tabindex="-1">${ico('search')}</button><div class="zpop" id="zpop" role="listbox" aria-label="Articles" hidden></div></form>
+    </div>
+    <h1 class="wtitle" id="wtitle">${esc(fallbackTitle)}</h1>
+    <p class="rsrc wnote"><span class="zn">${esc(zimLabel(zim))} · </span>Community-written — verify safety-critical steps against a manual.</p>
+    <article class="wiki-doc" id="wikiDoc"><p class="loading">Opening article…</p></article>`;
+  zimFinder(zim, from);
+  const host = $('#wikiDoc');
+  const [res, mainPath] = await Promise.all([fetchWiki(src).catch(() => null), zimMain(zim)]);
+  if (seq !== wikiSeq || !host.isConnected) return;
+  if (!res || !res.ok) {
+    host.innerHTML = `<div class="empty"><span class="e-ico">${ico('wiki')}</span><b>This article isn’t in this copy</b><p>Try searching ${esc(zimShort(zim))} using the box above.</p></div>`;
+    return;
+  }
+  const loc = new URL(res.url).pathname;
+  const m = /^\/zim\/([^/]+)\/(.*)$/.exec(loc);
+  const p = m ? decodeURIComponent(m[1]) + '/' + m[2].split('/').map(decodeURIComponent).join('/') : path;
+  const front = decodeURIComponent(loc) === mainPath;
+  const cleaned = cleanWikiDoc(res.html, res.url, zim, front, from);
+  const nt = front ? zimLabel(zim) : (cleaned.title || fallbackTitle);
+  const sub = front ? 'Encyclopedia' : zimLabel(zim);
+  main.classList.toggle('own-title', front);
+  $('#wtitle').textContent = nt;
+  $('#wtitle').hidden = front;
+  if ($('#whome')) $('#whome').hidden = front;
+  if ($('#wopen')) $('#wopen').href = loc;
+  setTitle(nt, '', front ? zimLabel(zim) : nt);
+  const wsave = $('#wsave');
+  if (wsave) wsave.innerHTML = saveButton({ key: 'w:' + p, title: nt, href: '#/wiki/' + p, sub });
+  host.classList.toggle('is-front', front);
+  host.replaceChildren(cleaned.node);
+
+  // Wrap wide tables so they scroll sideways in their own card with edge fades instead of widening the page
+  const edge = b => {
+    const more = b.scrollWidth - b.clientWidth, s = Math.abs(b.scrollLeft);
+    b.classList.toggle('lb-r', more > 1 && s < more - 1);
+    b.classList.toggle('lb-l', more > 1 && s > 1);
+  };
+  const boxes = [];
+  for (const t of host.querySelectorAll('table')) {
+    if (t.matches('.infobox,.wiki-portal-table,.navbox,.ambox,.messagebox') || t.parentElement.closest('table,.lb-wide,.infobox,.wiki-portal-table')) continue;
+    const box = document.createElement('div');
+    box.className = 'lb-wide';
+    t.before(box); box.append(t);
+    box.addEventListener('scroll', () => edge(box), { passive: true });
+    boxes.push(box);
+  }
+  const checkWide = () => boxes.forEach(edge);
+  const ro = new ResizeObserver(checkWide);
+  boxes.forEach(b => { ro.observe(b); if (b.firstElementChild) ro.observe(b.firstElementChild) });
+  requestAnimationFrame(checkWide);
+  leaving = () => ro.disconnect();
+
+  // Smooth in-page anchor navigation (table of contents & footnotes) without clobbering the app's route hash
+  host.addEventListener('click', e => {
+    const a = e.target.closest('a[data-wiki-anchor]');
+    if (!a) return;
+    e.preventDefault();
+    const id = a.dataset.wikiAnchor;
+    const target = id ? (host.querySelector('[id="' + CSS.escape(id) + '"]') || document.getElementById(id)) : null;
+    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+
+  // Update address bar cleanly in place if bare root redirected to its front page, preserving Back/Forward stack
+  const canonical = '#/wiki/' + p.split('/').map(encodeURIComponent).join('/') + (sec ? '?sec=' + encodeURIComponent(sec) + (from ? '&from=' + encodeURIComponent(from) : '') : (from ? '?from=' + encodeURIComponent(from) : ''));
+  if (p !== path) history.replaceState(null, '', canonical);
+  remember({ key: 'w:' + p, title: nt, href: '#/wiki/' + p, sub });
+  if (sec) {
+    const target = host.querySelector('[id="' + CSS.escape(sec) + '"]') || document.getElementById(sec);
+    if (target) requestAnimationFrame(() => target.scrollIntoView({ block: 'start' }));
+  }
 }
 const ZIMS = [['mdwiki_en_all_maxi_2025-11.zim', 'Medical encyclopedia', 'MDWiki: plain-language articles on conditions, medicines and first aid.', 'health'],
 ['wikibooks_en_all_maxi_2026-04.zim', 'Wikibooks', 'Open textbooks and how-to manuals, from cooking to electronics.', 'book'],
@@ -1206,7 +1288,7 @@ async function library() {
   <div class="needs">${learnTopics().map(t => `<a class="need" href="#/t/${t.id}" ${tcStyle(t.id)}><span class="ico">${ico(t.id)}</span><b>${esc(SHORT[t.id] || t.title)}</b><small>${esc(t.short || '')} · ${(t.route || []).length} steps</small></a>`).join('')}</div>
   ${zims.length ? secHead('Encyclopedias', 'Complete offline copies', '<a href="#/encyclopedias">Search them</a>') + `<div class="cards2">${zims.map(z => `<a class="card" href="#/wiki/${z[0]}/?from=${encodeURIComponent('#/library')}"><span class="ico">${ico(z[3])}</span><b>${esc(z[1])}</b><small>${esc(z[2])}</small></a>`).join('')}</div>` : ''}
   ${secHead('Browse by subject', 'Every manual, saved web page and video')}<div id="shelves"><p class="loading">Loading…</p></div>
-  <p style="margin-top:20px"><a href="#/about">About this library and its sources</a>${ON_THIS_COMPUTER ? ' · <a href="/ui/setup.html#manage">Library and local AI</a> · <a href="/ui/wizard.html">Build your own library</a>' : ''}</p>`;
+  <div class="lib-actions"><a class="btn plain" href="#/about">${ico('book')}<span>About this library</span></a>${ON_THIS_COMPUTER ? `<a class="btn plain" href="/ui/setup.html#manage">${ico('spark')}<span>Library &amp; local AI</span></a><a class="btn plain" href="/ui/wizard.html">${ico('shelf')}<span>Build your own library</span></a>` : ''}</div>`;
   try {
     const sh = await api('/api/shelves');
     $('#shelves').innerHTML = sh.filter(s => s.read + s.video).map(s => `<a class="shelfrow" href="#/shelf/${s.id}"><span><b>${esc(s.title)}</b><small>${s.read ? s.read.toLocaleString() + ' to read' : ''}${s.read && s.video ? ' · ' : ''}${s.video ? s.video.toLocaleString() + ' videos' : ''}</small></span>${ico('right')}</a>`).join('');
@@ -1218,7 +1300,7 @@ async function prepareHub() {
   main.innerHTML = `<h1>Prepare your household</h1>
   <p class="lead">Readings for getting ready before water, power or services stop — gathered from each guide. One area at a time.</p>
   <div class="notice">A shopping list or cart isn’t the same as supplies you own, and reading isn’t the same as a practised plan.</div>
-  ${list.map(t => `<details class="more" ${tcStyle(t.id)}><summary><span class="prep-ico">${ico(t.id)}</span><span>${esc(SHORT[t.id] || t.title)} <span class="n">· ${t.prepare.length}</span></span></summary><div class="body"><ul class="list">${t.prepare.map(i => rowItem({ ...i, preview: true })).join('')}</ul><p><a href="#/t/${t.id}">Open the full guide</a></p></div></details>`).join('')}`;
+  ${list.map(t => `<details class="more" ${tcStyle(t.id)}><summary><span class="prep-ico">${ico(t.id)}</span><span>${esc(SHORT[t.id] || t.title)} <span class="n">· ${t.prepare.length}</span></span></summary><div class="body"><ul class="list">${t.prepare.map(i => rowItem({ ...i, preview: true })).join('')}</ul><p style="margin-top:12px"><a class="btn plain" href="#/t/${t.id}">Open the full guide</a></p></div></details>`).join('')}`;
 }
 async function shelfPage(id, kind, q) {
   const sh = (await api('/api/shelves')).find(s => s.id === id);

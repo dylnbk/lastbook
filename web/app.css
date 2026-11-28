@@ -107,12 +107,14 @@ svg{stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-lin
 .top-in{display:flex;gap:10px;align-items:center;min-height:var(--top-h);padding:0 16px}
 .brand{display:flex;align-items:center;gap:8px;text-decoration:none;color:var(--ink);font:650 17px/1 var(--display);white-space:nowrap}
 .brand-mark{width:24px;height:24px;color:var(--logo)}
-.tb-btn{display:none;place-items:center;flex:none;width:34px;height:30px;padding:0;border:0;border-radius:var(--r-row);background:transparent;color:var(--ink2)}
-.tb-btn:hover:not([disabled]){background:var(--field)}
-.tb-btn:active:not([disabled]){opacity:.7}
-.tb-btn[disabled]{opacity:.35}
-.tb-btn svg{width:21px;height:21px;stroke-width:1.75}
-.plat-win .tb-btn{width:40px;height:36px}
+.tb-nav{display:none;align-items:center;flex:none;border-radius:999px;background:var(--field);border:1px solid var(--line2);padding:2px;gap:1px}
+.plat-win .tb-nav{display:none!important}
+.tb-btn{display:none;place-items:center;flex:none;width:32px;height:28px;padding:0;border:0;border-radius:999px;background:transparent;color:var(--ink);transition:background .14s,opacity .14s}
+.tb-btn:hover:not([disabled]){background:color-mix(in srgb,var(--ink) 10%,transparent)}
+.tb-btn:active:not([disabled]){opacity:.65}
+.tb-btn[disabled]{opacity:.28}
+.tb-btn svg{width:18px;height:18px;stroke-width:2}
+.plat-win .tb-btn{width:40px;height:36px;border-radius:var(--r-row)}
 .plat-win .tb-btn:hover:not([disabled]){background:var(--row-hover)}   /* Fluent's subtle button: a faint fill on hover, then back to rest */
 .plat-win .tb-btn:active:not([disabled]){opacity:1;background:var(--row-hover);color:var(--ink3)}
 .plat-win #tbFwd{display:none!important}
@@ -166,6 +168,7 @@ main:focus{outline:none}
 /* wider: toolbar with back and forward; the page's own back button goes; the sidebar is fixed on the left */
 @media (min-width:640px){
   .tabbar,.top .brand{display:none}
+  .tb-nav{display:inline-flex}
   .tb-btn{display:grid}
   main a.back[data-back]{display:none}
   main{padding:20px 28px 56px}
@@ -253,34 +256,42 @@ p{margin:.45em 0}
 .lead{font-size:18px;color:var(--ink2);max-width:44em;margin:0}
 
 /* ---------- shared bits ---------- */
-.crumbs{display:flex;flex-wrap:wrap;gap:2px 6px;align-items:center;font-size:14.5px;color:var(--ink3);margin:0 0 8px}
-.crumbs a{color:var(--ink2);text-decoration:none;padding:6px 0}
-.crumbs a:hover{text-decoration:underline}
-.back{display:inline-flex;align-items:center;gap:4px;min-height:44px;padding:8px 14px 8px 8px;border-radius:var(--r-ctl);background:var(--paper);border:1px solid var(--line);color:var(--ink);text-decoration:none;font-weight:650;font-size:15.5px;cursor:pointer;max-width:100%}
+.crumbs{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13.5px;color:var(--ink3);margin:0 0 12px}
+.crumbs a{display:inline-flex;align-items:center;color:var(--ink2);text-decoration:none;padding:4px 11px;border-radius:999px;background:var(--field);border:1px solid var(--line2);font-weight:550;transition:background .14s,border-color .14s,color .14s}
+.crumbs a:hover{background:var(--paper);border-color:var(--line);color:var(--ink)}
+.crumbs [aria-current]{color:var(--ink3);font-weight:500;padding:4px 2px}
+.back{display:inline-flex;align-items:center;gap:4px;min-height:40px;padding:6px 14px 6px 8px;border-radius:var(--r-ctl);background:var(--paper);border:1px solid var(--line);color:var(--ink);text-decoration:none;font-weight:600;font-size:15px;cursor:pointer;max-width:100%;transition:background .14s,border-color .14s}
+.back:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--line));background:color-mix(in srgb,var(--paper) 92%,var(--ink))}
 .back span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.back svg{width:20px;height:20px;flex:none}
+.back svg{width:19px;height:19px;flex:none}
 @media (max-width:639px){.back+.crumbs{display:none}main>.back:first-child{margin-bottom:10px}}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:8px 18px;border-radius:var(--r-ctl);border:1px solid var(--accent);background:var(--accent);color:var(--accent-ink);font-weight:600;text-decoration:none;font-size:16px;white-space:nowrap}
-@media (min-width:640px){.btn{min-height:38px;padding:6px 16px;font-size:15.5px}}
-.btn:active{opacity:.85}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:42px;padding:8px 16px;border-radius:var(--r-ctl);border:1px solid var(--accent);background:var(--accent);color:var(--accent-ink);font-weight:600;text-decoration:none;font-size:15.5px;white-space:nowrap;transition:background .14s,border-color .14s,opacity .14s}
+@media (min-width:640px){.btn{min-height:36px;padding:6px 15px;font-size:14.5px}}
+.btn:hover:not([disabled]){opacity:.92}
+.btn:active{opacity:.82}
 .btn.ghost{background:transparent;color:var(--accent)}
+.btn.ghost:hover:not([disabled]){background:var(--accent-soft);opacity:1}
 .btn.plain{background:var(--paper);border-color:var(--line);color:var(--ink)}
+.btn.plain:hover:not([disabled]){border-color:color-mix(in srgb,var(--accent) 45%,var(--line));background:color-mix(in srgb,var(--paper) 92%,var(--ink));opacity:1}
 .plat-win .btn.plain{background:var(--paper);border-color:var(--line);box-shadow:0 1px 0 rgba(0,0,0,.06)}
-.btn svg{width:19px;height:19px}
+.btn svg{width:17px;height:17px;flex:none}
 .btn[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
 [data-save][aria-pressed=true] svg{fill:currentColor}
 .btn[disabled]{opacity:.4;cursor:default}
-.chip{display:inline-flex;align-items:center;gap:6px;min-height:38px;padding:6px 15px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--ink2);text-decoration:none;font-size:15px;font-weight:500;white-space:nowrap}
+.chip{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:6px 14px;border-radius:999px;border:1px solid var(--line);background:var(--paper);color:var(--ink2);text-decoration:none;font-size:14.5px;font-weight:550;white-space:nowrap;transition:background .14s,border-color .14s,color .14s}
+.chip:hover{border-color:color-mix(in srgb,var(--accent) 50%,var(--line));color:var(--ink);background:color-mix(in srgb,var(--paper) 92%,var(--ink))}
 .plat-win .chip{border-radius:var(--r-ctl);background:var(--paper)}
-.chip svg{width:17px;height:17px}
+.chip svg{width:16px;height:16px}
 .chip.on,.chip[aria-pressed=true]{background:var(--sel);border-color:var(--sel);color:var(--sel-ink)}
+.chip.on:hover,.chip[aria-pressed=true]:hover{background:var(--sel);border-color:var(--sel);color:var(--sel-ink);opacity:.94}
 .chips{display:flex;gap:8px;overflow-x:auto;padding:2px 0 6px;scrollbar-width:none}
 .chips::-webkit-scrollbar{display:none}
 .wrapchips{flex-wrap:wrap;overflow:visible}
-.sec-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:32px 0 12px}   /* "See all" lines up with the heading, whether or not a line follows it */
+.sec-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:32px 0 14px}
 .sec-head h2{margin:0}
-.sec-head a{font-weight:650;text-decoration:none;font-size:16px;white-space:nowrap}
-.sec-head .sub{display:block;font:400 16px/1.35 var(--font);color:var(--ink2);margin-top:4px;letter-spacing:0}
+.sec-head a{display:inline-flex;align-items:center;gap:5px;padding:6px 13px;border-radius:999px;background:var(--paper);border:1px solid var(--line);color:var(--ink);font-weight:600;text-decoration:none;font-size:13.5px;white-space:nowrap;transition:background .14s,border-color .14s}
+.sec-head a:hover{border-color:color-mix(in srgb,var(--accent) 50%,var(--line));background:color-mix(in srgb,var(--paper) 92%,var(--ink))}
+.sec-head .sub{display:block;font:400 15.5px/1.35 var(--font);color:var(--ink2);margin-top:4px;letter-spacing:0}
 /* nothing to show: a quiet centred note, as macOS shows an empty view. No box. */
 .empty{padding:36px 16px;text-align:center;color:var(--ink2)}
 .empty .e-ico{display:grid;place-items:center;width:56px;height:56px;margin:0 auto 12px;border-radius:50%;background:var(--sunk);color:var(--ink3)}
@@ -315,8 +326,8 @@ p{margin:.45em 0}
 .needs{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
 @media (min-width:640px){.needs{grid-template-columns:repeat(3,1fr)}}
 @media (min-width:980px){.needs{grid-template-columns:repeat(4,1fr);gap:14px}}
-.need{position:relative;display:flex;flex-direction:column;gap:10px;padding:16px;min-height:118px;background:var(--paper);border-radius:var(--r);text-decoration:none;color:var(--ink);box-shadow:var(--shadow);border:1px solid var(--line2);overflow:hidden}
-.plat-win .need:hover{background:color-mix(in srgb,var(--paper) 92%,var(--ink))}
+.need{position:relative;display:flex;flex-direction:column;gap:10px;padding:16px;min-height:118px;background:var(--paper);border-radius:var(--r);text-decoration:none;color:var(--ink);box-shadow:var(--shadow);border:1px solid var(--line2);overflow:hidden;transition:background .14s,border-color .14s}
+.need:hover{background:color-mix(in srgb,var(--paper) 93%,var(--ink));border-color:color-mix(in srgb,var(--tc) 45%,var(--line))}
 .need:active{opacity:.9}
 .need[href="#/t/hurt"]{border:1.5px solid color-mix(in srgb,var(--stop) 60%,transparent)}
 .need .ico{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--tc) 15%,var(--paper));color:var(--tc)}
@@ -327,10 +338,10 @@ p{margin:.45em 0}
 /* quiet rows with an icon and a chevron, as in a Settings list */
 .banners{display:grid;gap:12px;margin-top:12px}
 @media (min-width:700px){.banners{grid-template-columns:1fr 1fr}}
-.banner{display:flex;align-items:center;gap:16px;padding:16px 18px;border-radius:var(--r);text-decoration:none;color:var(--ink);background:var(--paper);border:1px solid var(--line2);box-shadow:var(--shadow);margin-top:12px;--tc:var(--accent)}
+.banner{display:flex;align-items:center;gap:16px;padding:16px 18px;border-radius:var(--r);text-decoration:none;color:var(--ink);background:var(--paper);border:1px solid var(--line2);box-shadow:var(--shadow);margin-top:12px;--tc:var(--accent);transition:background .14s,border-color .14s}
 .banners .banner{margin-top:0;align-items:flex-start}
 .banners .banner .go{align-self:center}
-.plat-win .banner:hover{background:color-mix(in srgb,var(--paper) 92%,var(--ink))}
+.banner:hover{background:color-mix(in srgb,var(--paper) 93%,var(--ink));border-color:color-mix(in srgb,var(--tc) 45%,var(--line))}
 .banner .ico{flex:none;width:44px;height:44px;border-radius:50%;background:color-mix(in srgb,var(--tc) 15%,var(--paper));color:var(--tc);display:grid;place-items:center}
 .banner .ico svg{width:23px;height:23px;stroke-width:1.9}
 .banner b{display:block;font:600 18.5px/1.22 var(--display)}
@@ -471,14 +482,14 @@ details.more>.body{padding:0 12px 14px}
 .mark label{display:flex;align-items:center;gap:8px;min-height:42px;cursor:pointer}
 .mark input{width:22px;height:22px;accent-color:var(--tc)}
 .list{list-style:none;margin:0;padding:0}
-.row{display:flex;gap:12px;align-items:center;padding:10px 4px;border-top:1px solid var(--line2);text-decoration:none;color:var(--ink)}
+.row{display:flex;gap:12px;align-items:center;padding:10px 10px;margin:0 -10px;border-top:1px solid var(--line2);border-radius:var(--r-row);text-decoration:none;color:var(--ink);transition:background .14s}
 .list>li:first-child>.row{border-top:0}
+.row:hover{background:var(--field)}
 .row .k{flex:none;width:44px;height:44px;border-radius:10px;display:grid;place-items:center;background:var(--sunk);color:var(--ink2);overflow:hidden}
 .row .k img{width:100%;height:100%;object-fit:cover;object-position:top}
 .row .k svg{width:20px;height:20px}
 .row b{display:block;font-size:16px;line-height:1.3;font-weight:650}
 .row small{display:block;color:var(--ink2);font-size:14.5px;line-height:1.38}
-.row:hover b{text-decoration:underline}
 
 /* ---------- reader ---------- */
 .rtop{display:flex;gap:10px;align-items:center;justify-content:space-between}
@@ -497,30 +508,108 @@ details.more>.body{padding:0 12px 14px}
 .frame{width:100%;height:calc(100vh - 230px);max-height:none;min-height:420px;border:1px solid var(--line);border-radius:var(--r2);background:#fff;color-scheme:light;display:block;margin-top:12px}
 /* an encyclopedia article is part of the page: no box, and the window's own colour behind it (the article's background is cleared on load) */
 .frame.own{border:0;border-radius:0;background:transparent;color-scheme:light dark}
-.v-wiki .frame{border:0;border-radius:0;background:transparent;color-scheme:light dark;margin-top:8px;max-width:none}   /* wider than the column: from the sidebar to the window's edge (app.js, wiki) */
-.v-wiki main:not(.own-title) .rtitle{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
-.v-wiki .rsrc{margin-top:8px;text-wrap:balance}   /* two even lines, never one word left on the second */
-/* over an article: where it is from, and a field for finding another article in the same encyclopedia; what that finds opens under the field */
-.whead{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-top:8px}
-.whead .rsrc{flex:1 1 300px;margin-top:0}
-.zfind{flex:0 1 260px;margin-left:auto}
-@media (max-width:639px){.zfind{flex:1 1 100%}}
+/* Native encyclopedia reader (rendered directly inside #main without an iframe) */
+.whead{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin:4px 0 18px;padding-bottom:14px;border-bottom:1px solid var(--line2)}
+.wnav{display:flex;flex-wrap:wrap;align-items:center;gap:6px;flex:1 1 auto;min-width:0}
+.wnav-btn{min-height:32px!important;padding:4px 11px!important;font-size:13px!important;gap:5px!important}
+.wnav-btn svg{width:14px!important;height:14px!important}
+.wtitle{font:700 clamp(26px,4.2vw,34px)/1.18 var(--display);letter-spacing:-.018em;margin:0 0 6px}
+.wnote{margin:0 0 18px;font-size:13.5px;color:var(--ink3)}
+.v-wiki main.own-title .wnote .zn{display:none}
+.zfind{flex:0 1 220px;margin-left:auto}
+@media (max-width:639px){.zfind{flex:1 1 100%}.v-wiki .rtop{margin-bottom:8px}}
+@media (min-width:900px){.v-wiki .rtop{display:none}}
 .zpop{position:absolute;z-index:40;right:0;top:calc(100% + 6px);width:min(440px,calc(100vw - 32px));max-height:min(62vh,540px);overflow:auto;overscroll-behavior:contain;padding:6px;background:var(--paper);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 14px 44px rgba(0,0,0,.28)}
 .zpop[hidden]{display:none}
 .zrow{display:block;padding:8px 10px;border-radius:var(--r-row);color:var(--ink);text-decoration:none;cursor:default}
 .zrow b{display:block;font-size:15.5px;font-weight:600;line-height:1.3}
 .zrow small{display:block;font-size:13.5px;color:var(--ink2);line-height:1.35}
 .zrow:hover{background:var(--field)}
-.zrow.on{background:var(--sel-bg);color:var(--sel-ink)}   /* the one the arrow keys are on: Return opens it */
+.zrow.on{background:var(--sel-bg);color:var(--sel-ink)}
 .zrow.on small{color:inherit;opacity:.85}
 .zrow.all{margin-top:4px;border-top:1px solid var(--line2);border-radius:0 0 var(--r-row) var(--r-row);padding-top:10px;font-size:14.5px;color:var(--ink2)}
 .zgroup{margin:8px 10px 2px;font-size:13px;color:var(--ink3)}
 .zfound h2{margin:26px 0 6px;font-size:19px}
 .zfound .list:first-child{margin-top:16px}
-.v-wiki main.own-title .rsrc .zn{display:none}   /* the heading names the encyclopedia already */
-body.v-wiki main{padding-bottom:0}
-.v-wiki .frame{min-height:0;transition:box-shadow .15s}
-.v-wiki .frame.scrolled{box-shadow:0 -1px 0 var(--bar-line)}   /* the platform's separator where the text goes under the source line, as a toolbar's once content scrolls under it */
+.wiki-doc{font-size:17px;line-height:1.68;color:var(--ink);overflow-wrap:break-word}
+.wiki-doc a{color:var(--accent);text-decoration:none}
+.wiki-doc a:hover{text-decoration:underline}
+.wiki-doc h1,.wiki-doc h2,.wiki-doc h3,.wiki-doc h4{font-family:var(--display);color:var(--ink);letter-spacing:-.012em;clear:left}
+.wiki-doc h1{font-size:28px;line-height:1.2;margin:1.2em 0 .45em}
+.wiki-doc h2{font-size:22px;font-weight:650;line-height:1.28;margin:1.6em 0 .55em;padding-bottom:.3em;border-bottom:1px solid var(--line2)}
+.wiki-doc h3{font-size:18.5px;font-weight:650;line-height:1.32;margin:1.3em 0 .4em}
+.wiki-doc h4{font-size:16.5px;font-weight:650;margin:1.1em 0 .35em}
+.wiki-doc p{margin:.75em 0;max-width:76ch}
+.wiki-doc.is-front p{max-width:none}
+.wiki-doc ul,.wiki-doc ol{padding-left:24px;margin:.6em 0}
+.wiki-doc li{margin:.3em 0}
+.wiki-doc dl{margin:.6em 0}
+.wiki-doc dt{font-weight:650;margin-top:.5em}
+.wiki-doc dd{margin:.2em 0 .2em 1.4em}
+.wiki-doc blockquote{margin:1em 0;padding:12px 18px;border-left:3px solid var(--accent);background:var(--paper);border-radius:0 var(--r2) var(--r2) 0;color:var(--ink2)}
+.wiki-doc pre,.wiki-doc code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.9em}
+.wiki-doc code{padding:2px 6px;border-radius:6px;background:var(--paper);border:1px solid var(--line2)}
+.wiki-doc pre{padding:14px 16px;border-radius:var(--r2);background:var(--paper);border:1px solid var(--line2);overflow-x:auto;line-height:1.5}
+.wiki-doc pre code{padding:0;border:0;background:transparent}
+.wiki-doc img{max-width:100%;height:auto;border-radius:8px;vertical-align:middle}
+.wiki-doc figure,.wiki-doc .thumb{margin:16px 0;padding:12px;border-radius:var(--r);background:var(--paper);border:1px solid var(--line2);max-width:100%}
+.wiki-doc td figure,.wiki-doc th figure{margin:0 0 0 10px;padding:0;border:0;background:transparent;display:inline-block}
+.wiki-doc figcaption:empty{display:none}
+.wiki-doc figcaption,.wiki-doc .thumbcaption{font-size:14px;line-height:1.45;color:var(--ink2);margin-top:8px}
+.wiki-doc .shortdescription{display:none}
+.wiki-doc.is-front>div>p:first-of-type{font:700 28px/1.22 var(--display);letter-spacing:-.015em;margin:.2em 0 .15em}
+.wiki-doc.is-front>div>p:nth-of-type(2){font:500 18px/1.35 var(--display);color:var(--ink2);margin:0 0 .35em}
+@media (min-width:820px){
+  .wiki-doc .thumb.tright,.wiki-doc figure.mw-halign-right{float:right;clear:right;max-width:300px;margin:4px 0 16px 24px}
+  .wiki-doc .thumb.tleft,.wiki-doc figure.mw-halign-left{float:left;clear:left;max-width:300px;margin:4px 24px 16px 0}
+}
+.wiki-doc .hatnote,.wiki-doc .dablink,.wiki-doc .rellink{font-size:15px;color:var(--ink2);padding:8px 14px;margin:8px 0 14px;border-radius:var(--r2);background:var(--paper);border:1px solid var(--line2);font-style:italic}
+.wiki-doc .ambox,.wiki-doc .messagebox{padding:12px 16px;margin:14px 0;border-radius:var(--r2);background:var(--paper);border:1px solid var(--line2);border-left:4px solid var(--accent);font-size:15px;color:var(--ink2)}
+/* Pill navigation inside encyclopedias (breadcrumbs, front-page category chips, portal links) */
+.wiki-crumbs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+.wiki-pill-back{display:inline-flex;align-items:center;gap:5px;padding:6px 13px 6px 8px;border-radius:999px;background:var(--paper);border:1px solid var(--line);color:var(--ink)!important;font-size:14px;font-weight:600;text-decoration:none!important;transition:background .14s,border-color .14s}
+.wiki-pill-back:hover{background:color-mix(in srgb,var(--paper) 92%,var(--ink));border-color:color-mix(in srgb,var(--accent) 50%,var(--line))}
+.wiki-pill-back svg{width:16px;height:16px;flex:none}
+.wiki-pills{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 18px}
+.wiki-pills .chip{min-height:34px;padding:5px 13px;font-size:14px;color:var(--ink)!important;text-decoration:none!important}
+.wiki-pill-list{list-style:none!important;padding:0!important;margin:0!important;display:flex;flex-wrap:wrap;gap:8px}
+.wiki-pill-list li{margin:0!important}
+.wiki-pill-list .chip{min-height:34px;padding:5px 13px;font-size:14px;color:var(--ink)!important;text-decoration:none!important}
+/* Wikibooks front page layout modernized */
+.wiki-doc .mp-welcome-header-top{margin:16px 0 12px}
+.wiki-doc .mp-welcome-header-top-welcome-to-wikibooks{font:700 26px/1.2 var(--display);margin-bottom:4px}
+.wiki-doc .mp-welcome-header-top-welcome-to-wikibooks-subtext,.wiki-doc #pagecount{font-size:15px;color:var(--ink2)}
+.wiki-doc .mp-welcome-header-list{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 22px}
+.wiki-doc .mp-welcome-header-list-subgroup{display:contents}
+.wiki-doc #mf-main{display:block}
+.wiki-doc .mp-box{background:var(--paper);border:1px solid var(--line2);border-radius:var(--r);padding:18px;margin:14px 0;overflow:hidden}
+/* Infoboxes, wikitables & portal tables */
+.wiki-doc table{border-collapse:collapse;font-size:15px;line-height:1.5;background:var(--paper);border:1px solid var(--line2);border-radius:var(--r2);overflow:hidden;margin:14px 0}
+.wiki-doc th,.wiki-doc td{padding:9px 13px;border:1px solid var(--line2);vertical-align:top;text-align:left}
+.wiki-doc th{background:var(--sunk);font-weight:650;color:var(--ink)}
+.wiki-doc tr:nth-child(even)>td{background:color-mix(in srgb,var(--sunk) 40%,transparent)}
+.wiki-doc .infobox{width:100%;max-width:340px;font-size:14.5px;background:var(--paper);border:1px solid var(--line2);border-radius:var(--r);margin:0 0 18px}
+@media (min-width:860px){.wiki-doc .infobox{float:right;clear:right;margin:4px 0 18px 26px;width:320px}}
+.wiki-doc .infobox th,.wiki-doc .infobox td{padding:7px 11px;border-left:0;border-right:0}
+.wiki-doc .infobox-above,.wiki-doc .infobox-title,.wiki-doc .infobox caption{font:700 16.5px/1.3 var(--display);padding:11px 12px;background:var(--sunk);color:var(--ink);text-align:center}
+.wiki-doc .wiki-portal-table{width:100%;table-layout:fixed;background:var(--paper);border:1px solid var(--line2);border-radius:var(--r);overflow:hidden;margin:16px 0}
+@media (max-width:680px){.wiki-doc .wiki-portal-table,.wiki-doc .wiki-portal-table tbody,.wiki-doc .wiki-portal-table tr,.wiki-doc .wiki-portal-table td{display:block;width:100%!important}}
+.wiki-doc .wiki-portal-table td{padding:16px 18px;border:1px solid var(--line2)}
+.wiki-doc .wiki-portal-table td>div:first-child{display:flex;align-items:center;justify-content:space-between;gap:8px;font:650 17px/1.3 var(--display);padding:0 0 10px;margin:0 0 12px;border-bottom:1px solid var(--line2);color:var(--ink)}
+.wiki-doc .wiki-portal-table ul{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:6px}
+.wiki-doc .wiki-portal-table li{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:7px 11px;border-radius:var(--r-row);background:var(--sunk);border:1px solid var(--line2);font-size:14px;color:var(--ink2);transition:background .14s,border-color .14s}
+.wiki-doc .wiki-portal-table li:hover{background:var(--field);border-color:color-mix(in srgb,var(--accent) 50%,var(--line))}
+.wiki-doc .wiki-portal-table ul li a{color:var(--ink);font-weight:600;font-size:14.5px;text-decoration:none}
+.wiki-doc .wiki-portal-table ul li:hover a{color:var(--accent)}
+.wiki-doc .navbox{font-size:14px;margin:18px 0;background:var(--paper);border:1px solid var(--line2);border-radius:var(--r2);overflow-x:auto}
+.wiki-doc .references,.wiki-doc .reflist{font-size:14px;color:var(--ink2);line-height:1.5;overflow-wrap:anywhere}
+.wiki-doc .lb-wide{max-width:100%;overflow-x:auto;overflow-y:hidden;position:relative;margin:14px 0}
+.wiki-doc .lb-wide>table{margin:0}
+.wiki-doc .lb-wide.lb-r{-webkit-mask-image:linear-gradient(to left,transparent,#000 32px);mask-image:linear-gradient(to left,transparent,#000 32px)}
+.wiki-doc .lb-wide.lb-l{-webkit-mask-image:linear-gradient(to right,transparent,#000 32px);mask-image:linear-gradient(to right,transparent,#000 32px)}
+.wiki-doc .lb-wide.lb-l.lb-r{-webkit-mask-image:linear-gradient(to right,transparent,#000 32px,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to right,transparent,#000 32px,#000 calc(100% - 32px),transparent)}
+.wiki-doc .zim-footer{clear:both;font-size:13.5px;line-height:1.5;color:var(--ink3);border-top:1px solid var(--line2);margin:2.5em 0 1em;padding:1em 0 0}
+.lib-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:24px;padding-top:18px;border-top:1px solid var(--line2)}
 .rbar{position:sticky;bottom:calc(16px + env(safe-area-inset-bottom));z-index:15;width:max-content;max-width:calc(100% - 8px);margin:18px auto 0;padding:5px;border-radius:999px;background:color-mix(in srgb,var(--paper) 86%,transparent);color:var(--ink);border:1px solid var(--line);-webkit-backdrop-filter:blur(16px) saturate(180%);backdrop-filter:blur(16px) saturate(180%);box-shadow:0 4px 20px rgba(0,0,0,.12);display:flex;gap:6px;align-items:center}
 @media (prefers-color-scheme:dark){.rbar{box-shadow:0 6px 24px rgba(0,0,0,.4)}}
 .plat-win .rbar{border-radius:8px}
@@ -632,13 +721,14 @@ mark{background:#fff0a3;color:inherit;padding:0 1px;border-radius:3px}
 .cards2{display:grid;gap:12px;grid-template-columns:1fr}
 @media (min-width:700px){.cards2{grid-template-columns:1fr 1fr}}
 @media (min-width:1000px){.cards2.three{grid-template-columns:1fr 1fr 1fr}}
-.card{display:block;background:var(--paper);border:1px solid var(--line2);border-radius:var(--r);padding:18px;text-decoration:none;color:var(--ink);box-shadow:var(--shadow)}
+.card{display:block;background:var(--paper);border:1px solid var(--line2);border-radius:var(--r);padding:18px;text-decoration:none;color:var(--ink);box-shadow:var(--shadow);transition:background .14s,border-color .14s}
+a.card:hover{background:color-mix(in srgb,var(--paper) 93%,var(--ink));border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
 a.card:active{opacity:.9}
-.plat-win a.card:hover,.plat-win .shelfrow:hover{background:color-mix(in srgb,var(--paper) 92%,var(--ink))}
 .card b{display:block;font:600 18.5px/1.25 var(--display)}
 .card small{display:block;color:var(--ink2);font-size:16px;margin-top:4px;line-height:1.45}
 .card .ico{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--accent-soft);color:var(--accent);margin-bottom:10px} .card .ico svg{width:22px;height:22px;stroke-width:1.9}
-.shelfrow{display:flex;align-items:center;gap:14px;padding:14px 16px;border-radius:var(--r2);background:var(--paper);border:1px solid var(--line2);text-decoration:none;color:var(--ink);margin-bottom:8px}
+.shelfrow{display:flex;align-items:center;gap:14px;padding:14px 16px;border-radius:var(--r2);background:var(--paper);border:1px solid var(--line2);text-decoration:none;color:var(--ink);margin-bottom:8px;transition:background .14s,border-color .14s}
+.shelfrow:hover{background:color-mix(in srgb,var(--paper) 93%,var(--ink));border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
 .shelfrow b{font-size:17px;font-weight:600}
 .shelfrow small{display:block;color:var(--ink2);font-size:15px}
 .shelfrow>svg{width:20px;height:20px;margin-left:auto;color:var(--ink3);flex:none}
